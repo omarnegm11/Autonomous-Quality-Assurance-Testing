@@ -1,5 +1,6 @@
 import json
 import os
+from hashlib import sha256
 from pathlib import Path
 from types import SimpleNamespace
 from urllib.parse import urlsplit
@@ -11,14 +12,76 @@ from playwright.sync_api import sync_playwright
 from qa_poc import browser_workflow
 from qa_poc.dashboard import create_app
 from qa_poc.config import ModelBrowserSettings, model_api_key
+from qa_poc.contracts import Capability
 from qa_poc.deep_contracts import VerificationProfile
-from qa_poc.deep_verification import DiagnosisChoice
+from qa_poc.deep_verification import DiagnosisChoice, Support
+from qa_poc.evaluators import save_evidence
 from qa_poc.report_pdf import report_document
+from qa_poc.reporting import report as build_report
+from qa_poc.schemas import Blackboard
+from qa_poc.source_verification import SourceVerifier
+from qa_poc.storage import FileStore
 from qa_poc.workflow_contracts import BrowserAction
 from test_phase_c import config, plan, step
 from test_upgrade_api import api, site
 
 integration = pytest.mark.skipif(os.getenv("QA_INTEGRATION") != "1", reason="Requires local Chromium")
+
+
+def test_source_collection_covers_failures_beyond_replay_limit(tmp_path):
+    rules = [f"check_{i}" for i in range(1, 8)]
+    workflow = plan("http://127.0.0.1:8917/", [step(rule, "Expected", []) for rule in rules])
+    board = Blackboard(run_id="run_123456abcdef", mode="browser_scripted", target=workflow.request.target)
+    board.register_plan(workflow.assertion_plan())
+    board.capabilities.add(Capability.BROWSER)
+    store = FileStore(tmp_path / "runs", board, secret_values=("fixture-secret",))
+    for rule in rules:
+        ref = save_evidence(board, store, "browser_evidence", rule, {"actual": "Found heading"})
+        board.record_assertion(rule, False, "Expected", "Found heading", [ref], rule)
+
+    raw = b"<header>\n<h1>Found heading</h1>\n<!-- fixture-secret -->\n</header>\n"
+    (tmp_path / "index.html").write_bytes(raw)
+    manifest = json.dumps({"version": "fixture-1", "files": {"heading": {
+        "path": "index.html", "sha256": sha256(raw).hexdigest(), "literal": "<h1>Found heading</h1>",
+    }}}).encode()
+    (tmp_path / "source-manifest.json").write_bytes(manifest)
+    digest = sha256(manifest).hexdigest()
+    version_reads = []
+
+    def version(path):
+        version_reads.append(path)
+        return 200, {"version": "fixture-1", "manifest_sha256": digest}
+
+    profile = VerificationProfile(replay_failures=True, source={
+        "root": str(tmp_path), "version_path": "/version.json", "manifest_sha256": digest,
+        "hints": {rule: "heading" for rule in rules[2:]},
+    })
+    browser = SimpleNamespace(board=board, store=store, check_stop=lambda: None,
+                              config=SimpleNamespace(max_actions=60))
+    support = Support(browser, profile, "", "")
+    support.source = SourceVerifier(profile.source, version)
+    replays = []
+
+    def replay(rule):
+        replays.append(rule)
+        return {"outcome": "REPRODUCED"}
+
+    support.checks_and_diagnosis(replay)
+    assert version_reads == ["/version.json"]
+    assert replays == ["check_1", "check_2", "check_3"]
+    result = build_report(board, store, {})
+    findings = {finding["rule_id"]: finding for finding in result["bug_candidates"]}
+    assert sum("source" in finding["diagnosis"] for finding in findings.values()) == 5
+    assert findings["check_3"]["evidence_level"] == "LIKELY_SOURCE_LOCATION"
+    assert findings["check_6"]["evidence_level"] == "REVIEWED_SOURCE_HINT"
+    assert findings["check_7"]["reproduction_outcome"] == "NOT_ATTEMPTED"
+    assert "source" not in findings["check_1"]["diagnosis"]
+    assert "[REDACTED]" in findings["check_7"]["diagnosis"]["source"]["lines"][-1]["text"]
+    document = report_document(board.run_id, "Fixture", result, include_source=True)
+    assert document.count("(Suspected)") == 5
+    assert "fixture-secret" not in document
+    client_pdf = report_document(board.run_id, "Fixture", result)
+    assert "Found heading" not in client_pdf and "Source availability" not in client_pdf
 
 
 @pytest.mark.skipif(os.getenv("QA_LIVE_DIAGNOSIS") != "1", reason="Explicit live provider smoke only")

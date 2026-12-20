@@ -538,6 +538,7 @@ class Support:
         if browser_replay is None or not self.profile.replay_failures:
             return
         rules = tuple(self.board.failures)
+        self.collect_reviewed_sources(rules)
         if self.profile.prioritize_replay and browser_replayable is not None:
             eligible = [rule for rule in rules if not (
                 self.repeat_block(check_by_id[rule]) if rule in check_by_id else browser_replayable(rule))]
@@ -549,6 +550,32 @@ class Support:
             check = check_by_id.get(rule)
             attempt = self.repeat_check(check) if check else browser_replay(rule)
             self.diagnose(rule, attempt)
+
+    def collect_reviewed_sources(self, rules):
+        """Look up approved source hints for all failures, independently of replay."""
+        if self.source is None:
+            return
+        hinted = [rule for rule in rules if rule in self.source.profile.hints]
+        if not hinted or action_budget_used(self.board) >= self.browser.config.max_actions:
+            return
+        try:
+            binding = self.source.verify()
+        except (OSError, ValueError, httpx.HTTPError):
+            return
+        for rule in hinted:
+            self.browser.check_stop()
+            try:
+                source, ref = self.source.inspect(rule, self.board, self.store, binding=binding)
+            except (OSError, ValueError):
+                continue
+            self.board.capabilities.add(Capability.SOURCE)
+            self.board.source_verified = True
+            self.board.app_version = source["version"]
+            diagnosis = self.board.diagnoses.setdefault(rule, {})
+            diagnosis.update(source=source, root_cause_status="LIKELY",
+                             explanation="This reviewed source hint matches the deployed version.",
+                             uncertainty="Replay has not confirmed this mismatch. The source cause remains unconfirmed.")
+            diagnosis.setdefault("evidence_refs", []).append(ref)
 
     def prioritize_diagnosis(self, candidates, select_replay):
         if not candidates:
@@ -725,24 +752,12 @@ class Support:
         confirmed = attempt["outcome"] == "REPRODUCED"
         attempt = {**attempt, "attempt": 1, "reproduced": confirmed}
         ref = save_evidence(self.board, self.store, "source_evidence", f"replay_{rule}", attempt)
-        diagnosis = {"behavioral_status": "CONFIRMED" if confirmed else "OBSERVED",
-                     "root_cause_status": "UNCONFIRMED", "replay": [attempt],
+        diagnosis = {"behavioral_status": "CONFIRMED" if confirmed else "OBSERVED", "replay": [attempt],
                      "evidence_refs": [ref, *([attempt["observation_ref"]] if attempt.get("observation_ref") else [])]}
-        if confirmed and self.source:
-            try:
-                result = self.source.inspect(rule, self.board, self.store)
-                if result:
-                    source, source_ref = result
-                    self.board.capabilities.add(Capability.SOURCE)
-                    self.board.source_verified = True
-                    self.board.app_version = source["version"]
-                    diagnosis.update(source=source, root_cause_status="LIKELY",
-                                     explanation="The reproduced mismatch aligns with the reviewed source hint.",
-                                     uncertainty="Source is a likely location. Causation has not been independently established.")
-                    diagnosis["evidence_refs"].append(source_ref)
-            except (EvidenceUnavailable, OSError, ValueError, httpx.HTTPError):
-                diagnosis["explanation"] = "Matching source evidence was unavailable."
         prior = self.board.diagnoses.get(rule, {})
+        if confirmed and prior.get("source"):
+            diagnosis.update(explanation="The reproduced mismatch aligns with the reviewed source hint.",
+                             uncertainty="This is a likely source location. Causation remains unconfirmed.")
         diagnosis["evidence_refs"] = list(dict.fromkeys([*prior.get("evidence_refs", []), *diagnosis["evidence_refs"]]))
         self.board.diagnoses[rule] = {**prior, **diagnosis}
         self.store.record_decision(SpecialistDecisionTrace(

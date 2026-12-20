@@ -100,7 +100,7 @@ def report(board, store, cleanup):
         if rule in unavailable:
             level = "UNVERIFIED_ASSERTION"
         elif source_hint:
-            level = "LIKELY_SOURCE_LOCATION"
+            level = "LIKELY_SOURCE_LOCATION" if reproduction == "REPRODUCED" else "REVIEWED_SOURCE_HINT"
         elif diagnosis_evidence and reproduction == "REPRODUCED":
             level = "REPRODUCED_BEHAVIOR"
         else:

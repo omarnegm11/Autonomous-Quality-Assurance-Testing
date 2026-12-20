@@ -4,6 +4,7 @@ from pathlib import Path
 
 from .deep_contracts import SourceManifest
 from .evaluators import EvidenceUnavailable, save_evidence
+from .storage import redact
 
 
 def artifact(root, relative, limit):
@@ -30,11 +31,11 @@ class SourceVerifier:
             raise EvidenceUnavailable("Deployment version and source manifest do not match")
         return manifest, digest
 
-    def inspect(self, rule, board, store):
+    def inspect(self, rule, board, store, *, binding=None):
         name = self.profile.hints.get(rule)
         if not name:
             return None
-        manifest, digest = self.verify()
+        manifest, digest = binding if binding is not None else self.verify()
         entry = manifest.files.get(name)
         if entry is None:
             raise EvidenceUnavailable("Source hint is outside the manifest inventory")
@@ -49,5 +50,6 @@ class SourceVerifier:
         snippet = {"file": entry.path, "lines": [{"line": i + 1, "text": lines[i][:800]}
                    for i in range(max(0, index - 1), min(len(lines), index + 2))],
                    "source_digest": entry.sha256, "manifest_sha256": digest, "version": manifest.version}
+        snippet = redact(snippet, store.secret_values)
         ref = save_evidence(board, store, "source_evidence", f"source_{rule}", snippet)
         return snippet, ref
