@@ -169,6 +169,18 @@ Use `plan-browser` to turn a request into a reviewable plan. Inspect the plan, a
 
 Add `--verification` to a reviewed browser run to configure API and PostgreSQL checks, fresh-context replay, matching-source evidence and run-owned data cleanup. See [Phase D progress](docs/phase-d-progress.md) for the profile shape, fixture results and limits.
 
+## External website benchmark and result interpretation
+
+The [testing benchmark](testing-benchmark/README.md) includes reviewed workflows for independent open-source applications. Start with Gitea for cross-layer consistency, then try BookStack or Linkding for authentication and navigation. Deploy the pinned versions locally, seed the listed fixtures, and configure only the account and read-only connection references required by the chosen case.
+
+When evaluating a run, record the execution mode, application version, model selection, per-check verdicts, evidence references, cleanup status, and elapsed time. Keep blocked or inconclusive checks in the results so that unavailable credentials, provider quotas, and browser compatibility issues are visible.
+
+- A browser observation can establish visible behavior. An approved API or database check provides separate evidence about the underlying state.
+- A completed fixed or scripted run validates tool execution. Live specialist cooperation is established by linking actual model decisions to tool actions and shared evidence.
+- A successful replay supports reproducibility. A likely source location still requires supporting source reads and matching build information.
+
+See the benchmark's [scenario index](testing-benchmark/test-scenarios.csv) and [scoring sheet](testing-benchmark/scoring.csv) to prepare a comparable run and record its results.
+
 ## Dashboard browser workflow and evaluation pilot
 
 In QA Studio, choose **Project settings → Generic website** to save a target, objective, account references and optional verification. Draft or import a plan, save the project and review the plan before using **Start run** in the Run workspace. The shared **Live browser** panel shows the active Chromium session and a cursor that follows the agent's pointer actions. Editable fields are masked in the generic preview. See [Phase E progress](docs/phase-e-progress.md) for the pilot results and remaining benchmark work.
