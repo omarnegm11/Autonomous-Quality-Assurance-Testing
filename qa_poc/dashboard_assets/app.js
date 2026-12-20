@@ -398,7 +398,27 @@ function reportCoverage(runId, coverage, checks) {
   }).join('');
 }
 
-function renderFinding(runId, bug) {
+function hasSource(bug) {
+  const source = bug.diagnosis?.source;
+  return Boolean(source?.file && source.lines?.length);
+}
+
+function renderSource(bug, index) {
+  const diagnosis = bug.diagnosis;
+  const source = diagnosis.source;
+  const status = diagnosis.root_cause_status || bug.root_cause_status;
+  const label = ['VERIFIED', 'CONFIRMED'].includes(status) ? 'Verified' : 'Suspected';
+  const lines = source.lines.map(row => `<span class="source-row"><span class="source-number">${esc(row.line)}</span><span class="source-text">${esc(row.text)}</span></span>`).join('\n');
+  return `<article class="source-card" id="report-source-${index}">
+    <div class="source-header"><div><h4>${esc(ruleLabels[bug.rule_id] || bug.rule_id)}</h4>
+      <code>${esc(source.file)}</code></div><span class="badge">${label}</span>
+      <button type="button" class="button secondary small" data-copy-source>Copy code</button></div>
+    <pre tabindex="0" aria-label="Numbered source snippet"><code>${lines}</code></pre>
+    ${diagnosis.explanation ? `<p>${esc(diagnosis.explanation)}</p>` : ''}
+    ${diagnosis.uncertainty ? `<p>${esc(diagnosis.uncertainty)}</p>` : ''}</article>`;
+}
+
+function renderFinding(runId, bug, index) {
   const diagnosis = bug.diagnosis || {};
   const replays = (diagnosis.replay || []).map(replay => {
     const outcome = replay.outcome || (replay.reproduced ? 'REPRODUCED' : 'NOT_REPRODUCED');
@@ -406,14 +426,12 @@ function renderFinding(runId, bug) {
     return `<p>Attempt ${esc(replay.attempt)} · ${esc(title(outcome))}</p>
       ${replay.reason ? `<p>${esc(replay.reason)}</p>` : ''}${steps.length ? `<ol>${steps.join('')}</ol>` : ''}`;
   }).join('');
-  const source = diagnosis.source;
-  const sourceLines = (source?.lines || []).map(row => `${row.line}: ${row.text}`).join('\n');
   return `<article class="finding"><h4>${esc(ruleLabels[bug.rule_id] || bug.rule_id)}</h4>
     <div class="report-meta"><span>Evidence · ${esc(title(bug.evidence_level || bug.behavioral_status))}</span>
     <span>Independent cause · ${esc(title(bug.independent_cause || 'NOT_ESTABLISHED'))}</span></div>
     ${diagnosis.explanation ? `<p>${esc(diagnosis.explanation)}</p>` : ''}
     <div class="finding-label">Reproduction</div>${replays || '<p>No replay recorded.</p>'}
-    ${source ? `<div class="finding-label">Likely source location</div><p>${esc(source.file)}</p><pre>${esc(sourceLines)}</pre>` : ''}
+    ${hasSource(bug) ? `<p><a href="#report-source-${index}">View source code</a></p>` : ''}
     ${diagnosis.uncertainty ? `<p>${esc(diagnosis.uncertainty)}</p>` : ''}
     ${evidenceLinks(runId, [...new Set([...(bug.evidence_refs || []), ...(diagnosis.evidence_refs || [])])])}</article>`;
 }
@@ -422,12 +440,15 @@ async function showReport(runId) {
   const data = await api(`/api/runs/${encodeURIComponent(runId)}/report`);
   const report = data.report;
   const checks = report.assertions || [];
+  const bugs = report.bug_candidates || [];
+  const sources = bugs.map((bug, index) => hasSource(bug) ? renderSource(bug, index) : '').join('');
+  const sourceSection = sources || ((bugs.length || checks.some(check => check.outcome === 'FAIL'))
+    ? '<p>No source snippet was captured for this run. See Findings for the available diagnosis.</p>' : '');
   $('report-title').textContent = runId;
   $('download-pdf').href = `/api/runs/${encodeURIComponent(runId)}/report.pdf`;
   const sourcePdf = $('download-source-pdf');
   sourcePdf.href = `${$('download-pdf').href}?include_source=true`;
-  sourcePdf.hidden = !(report.bug_candidates || []).some(bug =>
-    bug.diagnosis?.source?.file && bug.diagnosis.source.lines?.length);
+  sourcePdf.hidden = !sources;
   const channel = data.delivery?.channel === 'telegram' ? 'Telegram' : 'Delivery';
   const deliveryLabels = {DISABLED:'Off', NOT_CONFIGURED:'Sender setup required', PENDING:'Preparing delivery',
     ACCEPTED:'Accepted', FAILED:'Failed', UNCONFIRMED:'Unconfirmed'};
@@ -442,7 +463,7 @@ async function showReport(runId) {
     <p>Observed</p><pre>${esc(JSON.stringify(check.actual, null, 2))}</pre>
     ${evidenceLinks(runId, check.evidence_refs)}</div></details>`).join('');
   const issues = (report.issues || []).map(issue => `<li>${reportIssue(runId, issue)}</li>`).join('');
-  const findings = (report.bug_candidates || []).map(bug => renderFinding(runId, bug)).join('');
+  const findings = bugs.map((bug, index) => renderFinding(runId, bug, index)).join('');
   const activity = agents.map(([role, name]) => {
     const info = report.agent_activity?.[role] || {};
     const detail = info.inactivity_reason || (info.model_decisions === undefined
@@ -458,6 +479,7 @@ async function showReport(runId) {
     <span>Cleanup · <strong>${esc(report.cleanup?.outcome || 'Not recorded')}</strong></span>
     <span>${esc(channel)} · <strong>${esc(delivery)}</strong></span></div>
     <div class="report-summary">${totals}</div>
+    ${sourceSection ? `<h3>Source code</h3>${sourceSection}` : ''}
     <h3>Requirement coverage</h3>${reportCoverage(runId, report.requirement_coverage, checks)}
     <h3>Execution issues</h3><p><strong>First failure</strong></p>${reportIssue(runId, report.first_failure)}
     <p><strong>Final stopping reason</strong></p><p>${esc(report.stop_reason || 'No stopping reason recorded.')}</p>
@@ -468,7 +490,20 @@ async function showReport(runId) {
     ${report.agent_reviews?.diagnosis?.conclusion ? `<div class="review">${esc(report.agent_reviews.diagnosis.conclusion)}</div>` : ''}
     <h3>Evidence library</h3>${evidenceLinks(runId, data.evidence)}`;
   if (!$('report-dialog').open) $('report-dialog').showModal();
+  $('report-dialog').scrollTop = 0;
 }
+$('report-content').addEventListener('click', async event => {
+  const button = event.target.closest('[data-copy-source]');
+  if (!button) return;
+  const rows = button.closest('.source-card').querySelectorAll('.source-text');
+  try {
+    await navigator.clipboard.writeText(Array.from(rows, row => row.textContent).join('\n'));
+    button.textContent = 'Copied';
+  } catch {
+    button.textContent = 'Select code to copy';
+    button.closest('.source-card').querySelector('pre').focus();
+  }
+});
 $('show-report').addEventListener('click',()=>showReport(state.runId).catch(error=>notify(error.message,true)));$('close-report').addEventListener('click',()=>$('report-dialog').close());$('report-dialog').addEventListener('click',event=>{if(event.target===$('report-dialog')){const rect=event.target.getBoundingClientRect();if(event.clientX<rect.left||event.clientX>rect.right||event.clientY<rect.top||event.clientY>rect.bottom)event.target.close();}});
 async function initialize(){renderAgents(null);try{const data=await api('/api/projects');state.projects=data.projects;state.defaults=data.defaults;state.inherited=data.inherited_secrets;const saved=localStorage.getItem('qa-project');selectProject(state.projects.some(p=>p.id===saved)?saved:state.projects[0]?.id);const runs=await loadRuns();if(runs.current_run_id||runs.runs[0])await selectRun(runs.current_run_id||runs.runs[0].run_id);if(location.pathname==='/browser-workspace')showView('setup');if(!state.projects.length)notify('Create a project to connect your target and start a new run.');}catch(error){notify(error.message,true);}}
 initialize();

@@ -30,3 +30,12 @@ body{font-size:16px}.page-heading p{font-size:16px}.button{font-size:14px}.butto
   pointer-events: none; transition: transform 320ms ease-out;
 }
 @media (prefers-reduced-motion: reduce) { #live-pointer { transition: none; } }
+.source-card { scroll-margin-top: 112px; border: 1px solid var(--border); border-radius: 8px; background: white; margin-bottom: 14px; padding: 14px; }
+.source-header { display: flex; align-items: center; flex-wrap: wrap; gap: 9px; margin-bottom: 9px; }
+.source-header div { min-width: 0; flex: 1 1 150px; }
+.source-header h4 { margin: 0 0 3px; font-size: 14px; }
+.source-header code { overflow-wrap: anywhere; font-size: 12px; color: #526c79; }
+.source-card p { margin-top: 7px; font-size: 13px; }
+.report-content .source-card pre { white-space: pre; word-break: normal; }
+.source-row { display: inline-grid; grid-template-columns: 5ch auto; gap: 1ch; }
+.source-number { color: #9bb7c6; border-right: 1px solid #526c79; padding-right: 0.7ch; text-align: right; user-select: none; }

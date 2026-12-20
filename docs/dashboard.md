@@ -77,7 +77,7 @@ Agent cards and activity use the actual runner's saved state and tool/provider e
 
 **Stop** writes a cooperative cancellation signal. The current bounded operation may take up to its timeout to return; the next model/tool operation checks cancellation. The worker then reconciles and deletes only its own synthetic records, revokes its sessions, and writes the final report. Do not close the server process to stop a run. A live worker heartbeat also allows a restarted dashboard to rediscover an active worker.
 
-**Show Report** opens actual assertions, observations, cleanup, specialist counts, evidence files, supported replay steps, and read source snippets. Causes remain unconfirmed when replay/source evidence is missing. **Test runs** includes existing CLI reports as well as dashboard runs; older CLI runs have no browser recording.
+**Show Report** opens the report for a single run. When the run identifies source code, the **Source code** section shows the file path, numbered lines and confidence label. Use **Copy code** to copy the excerpt. **Test runs** also lists saved CLI runs.
 
 Use **Download client PDF** in a completed report for a summary of the checks, findings and cleanup. New runs keep JSON evidence for scoring and produce no Markdown report. PDF is generated on download or when preparing a configured delivery.
 
