@@ -18,7 +18,7 @@ def origin(url):
 class WorkflowRequest(Contract):
     target: TargetProfile
     objective: TestObjective
-    sessions: list[str] = Field(default_factory=lambda: ["default"], min_length=1, max_length=4)
+    sessions: list[str] = Field(default_factory=lambda: ["default"], min_length=1, max_length=12)
     browser_read_origins: list[AnyHttpUrl] = Field(default_factory=list, max_length=8,
                                                   exclude_if=lambda value: not value)
     allow_submit: bool = False
@@ -166,7 +166,7 @@ class WorkflowDraft(Contract):
 
 class ReviewedWorkflow(Contract):
     request: WorkflowRequest
-    steps: list[WorkflowStep] = Field(min_length=1, max_length=12)
+    steps: list[WorkflowStep] = Field(min_length=1, max_length=40)
     requirements: list[RequirementMapping] | None = Field(default=None, exclude_if=lambda value: value is None)
 
     @model_validator(mode="after")

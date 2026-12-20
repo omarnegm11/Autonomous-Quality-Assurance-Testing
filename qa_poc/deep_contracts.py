@@ -150,7 +150,7 @@ class SourceProfile(Contract):
 
 
 class VerificationProfile(Contract):
-    checks: list[Annotated[ApiCheck | DatabaseCheck, Field(discriminator="layer")]] = Field(default_factory=list, max_length=24)
+    checks: list[Annotated[ApiCheck | DatabaseCheck, Field(discriminator="layer")]] = Field(default_factory=list, max_length=80)
     api_token_env: Identifier | None = None
     api_session: Identifier | None = None
     database_url_env: Identifier | None = None
