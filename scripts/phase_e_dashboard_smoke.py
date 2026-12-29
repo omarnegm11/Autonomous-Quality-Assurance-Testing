@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 
 from qa_poc.browser_workflow import retry_settings
-from qa_poc.config import ModelBrowserSettings, Settings, model_api_key
+from qa_poc.config import ModelBrowserSettings, FixtureSettings, model_api_key
 from qa_poc.dashboard import create_app
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tests"))
@@ -66,7 +66,7 @@ def main():
         studio = exercise(cfg, root / "studio", reviewed, credentials={
             "member": {"username": "QA_BROWSER_SMOKE_MEMBER", "password": "QA_BROWSER_SMOKE_PASSWORD"}})
         print("Studio login requests:", counts["/login"], flush=True)
-    db_cfg = Settings()
+    db_cfg = FixtureSettings()
     os.environ["QA_VERIFIER_PHASE_E"] = db_cfg.verifier_database_url.get_secret_value()
     db = create_engine(db_cfg.test_database_url.get_secret_value(), connect_args={"connect_timeout": 5})
     try:

@@ -60,8 +60,8 @@ def shop_fixture(heading, *, readiness_signals=False):
 
 def runner_environment(cfg, runs):
     env = dict(os.environ)
-    for name in ("GROQ_API_KEY", "LLM_API_KEY", "TEST_DATABASE_URL", "AGENT_STATE_DATABASE_URL",
-                 "VERIFIER_DATABASE_URL", "TEST_USER_A_PASSWORD", "TEST_USER_B_PASSWORD", "STOP_FILE"):
+    for name in ("GROQ_API_KEY", "LLM_API_KEY", "TEST_DATABASE_URL",
+                 "VERIFIER_DATABASE_URL", "STOP_FILE"):
         env.pop(name, None)
     env.update(RUNS_DIR=str(runs), BROWSERS_PATH=str(cfg.browsers_path.resolve()),
                LLM_PROVIDER=cfg.llm_provider, LLM_MODEL=cfg.llm_model,
@@ -92,6 +92,7 @@ def job_for(trial, mode, url, label, expectation, asynchronous):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--include-adaptive", action="store_true")
     parser.add_argument("--include-live", action="store_true")
     args = parser.parse_args()
     root = args.output.resolve()
@@ -105,6 +106,8 @@ def main():
     attempts.mkdir()
     cfg = ModelBrowserSettings()
     modes = ("fixed", "random", "llm") if args.include_live else ("fixed", "random")
+    if args.include_adaptive:
+        modes += ("adaptive",)
     specs = (
         ("library", "Reserve a book", "Book reservation", "Reservation unavailable",
          lambda heading: functional_site("library", reservation_heading=heading), False),

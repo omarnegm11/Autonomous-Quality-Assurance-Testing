@@ -75,7 +75,7 @@ def catalog_server():
 
 
 @pytest.mark.skipif(os.getenv("QA_INTEGRATION") != "1", reason="Requires locally installed Chromium")
-def test_real_browser_plan_and_cli_without_task_configuration(tmp_path, monkeypatch):
+def test_real_browser_plan_and_cli_without_database_configuration(tmp_path, monkeypatch):
     browsers = BrowserSettings().browsers_path.resolve()
     config = BrowserSettings(_env_file=None, browsers_path=browsers, runs_dir=tmp_path / "custom")
     plan = Plan(objective=Objective(description="Verify the garden catalog"),
@@ -85,7 +85,7 @@ def test_real_browser_plan_and_cli_without_task_configuration(tmp_path, monkeypa
     def incompatible_database(*args, **kwargs):
         pytest.fail("The browser-only adapter must not open PostgreSQL")
 
-    monkeypatch.setattr("qa_poc.storage.create_engine", incompatible_database)
+    monkeypatch.setattr("sqlalchemy.create_engine", incompatible_database)
     with catalog_server() as url:
         result, folder = run_browser_plan(config, TargetProfile(url=url), plan)
         assert result["cleanup"]["outcome"] == "PASS"
@@ -102,8 +102,8 @@ def test_real_browser_plan_and_cli_without_task_configuration(tmp_path, monkeypa
         blocked, _ = run_browser_plan(config, TargetProfile(url=url + "/missing"), plan)
         assert [check["outcome"] for check in blocked["assertions"]] == ["FAIL", "BLOCKED"]
 
-        excluded = {"TEST_DATABASE_URL", "AGENT_STATE_DATABASE_URL", "VERIFIER_DATABASE_URL",
-                    "TEST_USER_A_PASSWORD", "TEST_USER_B_PASSWORD", "GROQ_API_KEY", "LLM_API_KEY", "APP_SOURCE"}
+        excluded = {"TEST_DATABASE_URL", "VERIFIER_DATABASE_URL",
+                    "GROQ_API_KEY", "LLM_API_KEY"}
         env = {key: value for key, value in os.environ.items() if key.upper() not in excluded}
         env.update(BROWSERS_PATH=str(browsers), RUNS_DIR=str(tmp_path / "cli"))
         run = subprocess.run([sys.executable, "-m", "qa_poc.cli", "observe", "--url", url,

@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "qa-agent-poc"
 version = "0.1.0"
-description = "Evidence-driven cooperative QA agents and a real test application"
+description = "Evidence-driven cooperative QA agents for reviewed website workflows"
 requires-python = ">=3.11"
 dynamic = ["dependencies"]
 
@@ -19,7 +19,7 @@ qa-poc = "qa_poc.cli:main"
 include = ["qa_poc*"]
 
 [tool.setuptools.package-data]
-qa_poc = ["application/*.html", "application/*.js", "dashboard_assets/*"]
+qa_poc = ["dashboard_assets/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

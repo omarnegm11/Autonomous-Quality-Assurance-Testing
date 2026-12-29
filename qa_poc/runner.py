@@ -1,4 +1,4 @@
-"""Shared lifecycle for task and browser-only runs."""
+"""Shared lifecycle for generic website runs."""
 
 from .contracts import ExecutionStatus, IssueCategory, RunIssue
 from .reporting import report

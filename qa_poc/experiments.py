@@ -21,7 +21,7 @@ from .evaluators import browser_value, matches, observation_ready
 from .workflow_contracts import ActionName, BrowserAction, Contract
 
 OpaqueId = Annotated[str, Field(pattern=r"^[a-zA-Z0-9_-]{1,80}$")]
-Mode = Literal["fixed", "random", "llm"]
+Mode = Literal["fixed", "random", "llm", "adaptive"]
 
 
 class FixedAction(Contract):
@@ -112,7 +112,8 @@ class SeededChooser:
     def __init__(self, seed):
         self.random = random.Random(seed)
 
-    def choose(self, browser, role, payload):
+    @staticmethod
+    def candidates(payload):
         permitted = set(payload["actions"])
         candidates = [BrowserAction(action=name) for name in ("navigate", "reload", "wait", "check") if name in permitted]
         for control in payload["observation"]["controls"]:
@@ -133,7 +134,64 @@ class SeededChooser:
                         candidates.append(BrowserAction(action="fill", ref=ref, data_key=key))
             if role == "combobox" and "select" in permitted:
                 candidates.extend(BrowserAction(action="select", ref=ref, data_key=key) for key in payload["data_keys"])
+        return candidates
+
+    def choose(self, browser, role, payload):
+        candidates = self.candidates(payload)
         return (self.random.choice(candidates), None) if candidates else (None, None)
+
+
+class AdaptiveChooser(SeededChooser):
+    """Rank only currently permitted operations, using fresh controls after each action."""
+    def __init__(self):
+        self.used = set()
+
+    def choose(self, browser, role, payload):
+        options = self.candidates(payload)
+        controls = {c["ref"]: c for c in payload["observation"]["controls"]}
+        goal = set(re.findall(r"\w+", str(payload["step"]).lower()))
+        def signature(a):
+            control = controls.get(a.ref, {})
+            return (payload["step_id"], a.action, control.get("label"), a.data_key)
+
+        def rank(a):
+            if a.action == "check":
+                return 0
+            if signature(a) in self.used:
+                return -1
+            label = str(controls.get(a.ref, {}).get("label", "")).lower()
+            hits = len(goal.intersection(re.findall(r"\w+", label)))
+            if a.action in {"fill", "select"}:
+                return 100 + 20 * int(a.data_key.lower() in label) + hits
+            return {"navigate": 90, "click": 60, "toggle": 55, "submit": 40,
+                    "reload": 20, "wait": 10}.get(a.action, 1) + hits
+
+        if not options:
+            return None, None
+        choice = max(options, key=rank)
+        if rank(choice) < 0:
+            return None, None
+        self.used.add(signature(choice))
+        return choice, None
+
+
+def selection(plan, mode, fixed=(), seed=7):
+    if mode == "fixed":
+        permitted = {step.id: step.actions for step in plan.steps}
+        if not fixed or any(a.action not in permitted.get(a.step, ()) for a in fixed):
+            raise ValueError("Supply a nonempty fixed script limited to the reviewed actions")
+        chooser = FixedChooser(fixed)
+    elif fixed:
+        raise ValueError("Only fixed mode accepts an action script")
+    elif mode == "adaptive":
+        chooser = AdaptiveChooser()
+    elif mode == "random":
+        chooser = SeededChooser(seed)
+    elif mode == "llm":
+        chooser = None
+    else:
+        raise ValueError("Unknown website strategy")
+    return {"chooser": chooser, "selection_label": "browser_" + mode}
 
 
 def load(path):
@@ -156,17 +214,10 @@ def run_public_job(job, cfg, manifest, settings=None):
     if job.agent_layout:
         row["agent_layout"] = job.agent_layout
     write(manifest, row)
-    if job.mode == "fixed":
-        chooser = FixedChooser(job.fixed)
-    elif job.mode == "random":
-        chooser = SeededChooser(job.seed)
-    else:
-        chooser = None
     try:
         result, folder = run_reviewed_workflow(
             cfg, job.launch.plan, verification=job.launch.verification,
-            credentials=job.launch.resolve_credentials(), chooser=chooser,
-            selection_label={"fixed": "browser_fixed", "random": "browser_random"}.get(job.mode),
+            credentials=job.launch.resolve_credentials(), **selection(job.launch.plan, job.mode, job.fixed, job.seed),
             agent_layout=job.agent_layout,
         )
         row.update(run_id=result["run_id"], status="REPORTED")
@@ -383,7 +434,7 @@ def score(truth, manifest_dir, runs_dir, jobs_dir=None, settings=None):
             "provider_events": provider_counts(folder) if report else {},
         })
     groups = {}
-    for mode in ("fixed", "random", "llm"):
+    for mode in ("fixed", "random", "llm", "adaptive"):
         group = [r for r in rows if r["mode"] == mode]
         if group:
             groups[mode] = metrics(group)

@@ -92,73 +92,25 @@ def booking():
     }
 
 
-TASK_TITLE = "Phase E sample task"
-EDIT_TITLE = "Phase E revised task"
-TASK_ACCOUNTS = {name: {"username": f"QA_BROWSER_TASK_{identity}_USER",
-                       "password": f"QA_BROWSER_TASK_{identity}_PASSWORD"}
-                 for name, identity in (("member", "A"), ("old", "A"), ("other", "B"))}
-TASK_RESOURCES = {"submit_path": "/api/tasks", "marker_in_header": True,
-                  "lookup_path": "/api/tasks", "lookup_parameter": "run_id",
-                  "id_field": "id", "owner_field": "run_id", "item_path": "/api/tasks/{id}", "remove": True}
-
-
-def task_cases():
-    def login(id, session, after=(), expected="Your tasks"):
-        return case_step(id, expected, [("fill", "Username", "username"),
-                         ("fill", "Password", "password"), ("submit", "Sign in"), WAIT, CHECK],
-                         status=True, needs_login=True, session=session, depends_on=after)
-
-    ready = login("member_ready", "member")
-    created = case_step("created", f"{TASK_TITLE} - incomplete",
-                        [("fill", "Task title", "title"), ("submit", "Create task"), WAIT, CHECK],
-                        status=True, session="member", depends_on=["member_ready"])
-    reload = case_step("reloaded", f"{TASK_TITLE} - incomplete", [("reload",), WAIT, CHECK],
-                       status=True, session="member", depends_on=["created"])
-    edited = case_step("edited", f"{EDIT_TITLE} - incomplete",
-                        [("fill", f"Title for {TASK_TITLE}", "revised"),
-                         ("submit", f"Save {TASK_TITLE}"), WAIT, CHECK],
-                        status=True, session="member", depends_on=["created"])
-    revoke = case_step("revoked", "Other sessions signed out", [("submit", "Sign out other sessions"), WAIT, CHECK],
-                       session="member", depends_on=["member_ready"])
+def dispatch():
+    opened = case_step("opened", "Test reference", [("click", "Open request"), CHECK], path="/create")
+    created = case_step("created", "Request saved", [REFERENCE, ("submit", "Save test request"), CHECK],
+                        depends_on=["opened"])
     return {
-        "tasks-session-revocation": ([login("old_ready", "old"),
-                                       login("member_ready", "member", ["old_ready"]), revoke], {}),
-        "tasks-reload-created": ([ready, created, reload], {"title": TASK_TITLE}),
-        "tasks-cross-layer": ([ready, created], {"title": TASK_TITLE}),
-        "tasks-ownership": ([ready, created, login("other_ready", "other", ["created"], "No tasks shown.")],
-                            {"title": TASK_TITLE}),
-        "tasks-edit-delete": ([ready, created, edited], {"title": TASK_TITLE, "revised": EDIT_TITLE}),
+        "dispatch-status": ([case_step("service", "Dispatch review delayed",
+                                        [("click", "Service status"), CHECK], path="/status")], {}),
+        "dispatch-reload": ([case_step("reloaded", "Open request", [("reload",), CHECK])], {}),
+        "dispatch-form": ([opened], {}),
+        "dispatch-cross-layer": ([opened, created], {"marker": "synthetic"}),
+        "dispatch-cleanup": ([case_step("created", "Request saved", [("click", "Open request"), REFERENCE,
+                              ("submit", "Save test request"), CHECK])], {"marker": "synthetic"}),
     }
 
 
-def task_verification(case):
-    if case == "tasks-session-revocation":
-        return {"checks": [
-            {"id": "new_session_accepted", "layer": "api", "path": "/api/tasks", "session": "member",
-             "expected": [], "depends_on": ["revoked"]},
-            {"id": "old_session_rejected", "layer": "api", "path": "/api/tasks", "session": "old",
-             "status": 401, "field": ["detail"], "expected": "Session expired or revoked", "depends_on": ["revoked"]},
-        ]}
-    profile = {"api_session": "member", "resources": TASK_RESOURCES}
-    if case in {"tasks-cross-layer", "tasks-edit-delete"}:
-        dependency, title = ("edited", EDIT_TITLE) if case == "tasks-edit-delete" else ("created", TASK_TITLE)
-        profile["database_url_env"] = "QA_VERIFIER_TASK_DB_URL"
-        checks = []
-        for column, value in (("title", title), ("completed", False)):
-            checks.extend([
-                {"id": f"api_{column}", "layer": "api", "path": "/api/tasks/{id}", "item": True,
-                 "field": [column], "expected": value, "depends_on": [dependency]},
-                {"id": f"db_{column}", "layer": "database", "table": "tasks", "key_column": "id",
-                 "column": column, "expected": value, "depends_on": [f"api_{column}"]},
-            ])
-        profile["checks"] = checks
-    return profile
-
-
-def drafts(matrix, urls, booking_profile, task_schema="public", *, upgrade_coverage=False):
+def drafts(matrix, urls, booking_profile, dispatch_profile=None, *, upgrade_coverage=False):
     definitions = {**library(), **shopping(), **booking()}
-    if urls.get("tasks"):
-        definitions.update(task_cases())
+    if urls.get("dispatch"):
+        definitions.update(dispatch())
     cases = {case["id"]: (target["id"], case) for target in matrix["targets"] for case in target["cases"]}
     for key, (steps, data) in definitions.items():
         target, case = cases[key]
@@ -173,12 +125,10 @@ def drafts(matrix, urls, booking_profile, task_schema="public", *, upgrade_cover
                                       "expected_outcomes": [step["expected"] for step in plan]}},
             "steps": list(plan),
         }}
-        if target == "tasks":
-            launch["credentials"] = {name: TASK_ACCOUNTS[name] for name in names}
-            launch["verification"] = task_verification(key)
-            for check in launch["verification"].get("checks", []):
-                if check["layer"] == "database":
-                    check["schema_name"] = task_schema
+        if key in {"dispatch-cross-layer", "dispatch-cleanup"}:
+            if not dispatch_profile:
+                raise ValueError("Supply a reviewed dispatch profile")
+            launch["verification"] = dispatch_profile
         if key == "library-session-isolation":
             launch["credentials"] = LIBRARY_ACCOUNT
         if key == "booking-cross-layer-cleanup":
@@ -199,19 +149,19 @@ def drafts(matrix, urls, booking_profile, task_schema="public", *, upgrade_cover
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--matrix", type=Path, default=Path("docs/phase-e-matrix.json"))
-    for target in ("tasks", "library", "shopping", "booking"):
+    for target in ("dispatch", "library", "shopping", "booking"):
         parser.add_argument(f"--{target}-url")
     parser.add_argument("--booking-profile", type=Path)
-    parser.add_argument("--task-schema", default="public")
+    parser.add_argument("--dispatch-profile", type=Path)
     parser.add_argument("--upgrade-coverage", action="store_true",
                         help="Map browser and configured deep checks for version-two candidate review")
     parser.add_argument("output", type=Path)
     args = parser.parse_args()
-    urls = {key: getattr(args, key + "_url") for key in ("tasks", "library", "shopping", "booking")}
-    if not any(urls.values()) or bool(urls["booking"]) != bool(args.booking_profile):
-        parser.error("Supply at least one target URL and a public profile with the booking URL")
+    urls = {key: getattr(args, key + "_url") for key in ("dispatch", "library", "shopping", "booking")}
+    if not any(urls.values()) or any(bool(urls[t]) != bool(getattr(args, t + "_profile")) for t in ("dispatch", "booking")):
+        parser.error("Supply at least one target URL and matching profiles for dispatch and booking")
     items = list(drafts(load(args.matrix), urls, load(args.booking_profile) if args.booking_profile else None,
-                        args.task_schema, upgrade_coverage=args.upgrade_coverage))
+                        load(args.dispatch_profile) if args.dispatch_profile else None, upgrade_coverage=args.upgrade_coverage))
     args.output.mkdir(parents=True)
     for case, launch, script in items:
         write(args.output / (case + ".json"), {"launch": launch, "fixed_review_only": script})

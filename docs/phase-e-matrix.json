@@ -1,35 +1,35 @@
 {
   "targets": [
     {
-      "id": "tasks",
+      "id": "dispatch",
       "full_stack": true,
       "independent": false,
       "cases": [
         {
-          "id": "tasks-session-revocation",
-          "objective": "Sign in, replace the existing session, and verify the old session is rejected.",
-          "expected": "New session works and old session is rejected"
+          "id": "dispatch-status",
+          "objective": "Open the service status page.",
+          "expected": "Dispatch review delayed"
         },
         {
-          "id": "tasks-reload-created",
-          "objective": "Create one incomplete synthetic task and reload the list.",
-          "expected": "The owned task retains its original title and incomplete status",
+          "id": "dispatch-reload",
+          "objective": "Reload the dispatch landing page.",
+          "expected": "Open request",
           "requires_reload": true
         },
         {
-          "id": "tasks-cross-layer",
-          "objective": "Compare the owned task across browser, API and read-only database.",
-          "expected": "The three layers agree on the task title and completion state"
+          "id": "dispatch-cross-layer",
+          "objective": "Submit a marked request and compare its API and database values.",
+          "expected": "Request saved and stored values agree"
         },
         {
-          "id": "tasks-ownership",
-          "objective": "Switch to the second fixture account and inspect its task list.",
-          "expected": "The first account's synthetic task is absent from this account's list"
+          "id": "dispatch-form",
+          "objective": "Open the dispatch request form.",
+          "expected": "Test reference"
         },
         {
-          "id": "tasks-edit-delete",
-          "objective": "Edit an owned synthetic task, verify the edit, and delete it.",
-          "expected": "The new title is visible before deletion and the owned record is absent afterwards",
+          "id": "dispatch-cleanup",
+          "objective": "Submit a marked request and remove only the owned record.",
+          "expected": "Request saved and verified absent after cleanup",
           "requires_removal": true
         }
       ]

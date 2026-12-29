@@ -136,7 +136,7 @@ def test_dry_release_validates_all_cohorts_and_rejects_missing_evaluator_evidenc
         plan = body["launch"]["plan"]
         if case.requires_reload:
             plan["steps"][0]["actions"].append("reload")
-        if catalog.cases[row.case] in {"tasks", "booking"}:
+        if catalog.cases[row.case] in {"dispatch", "booking"}:
             checks = [{"id": "api", "layer": "api", "path": "/status", "expected": "Ready"},
                       {"id": "db", "layer": "database", "table": "test", "key_column": "id",
                        "key": 1, "column": "status", "expected": "Ready"}]

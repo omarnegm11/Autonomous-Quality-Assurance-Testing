@@ -1,6 +1,6 @@
 # Validation report
 
-Offline input validation passed for **10 website records, 11 workflow requests, 11 proposed plans, 4 verification profiles, 4 credential maps, and 12 scoring rows**. The bundled control accounts for the additional scoring row.
+Offline input validation passed for **10 website records, 11 workflow requests, 11 proposed plans, 4 verification profiles, 4 credential maps, and 11 scoring rows**.
 
 ## Checks completed
 
@@ -16,6 +16,6 @@ All cases are **NOT_RUN**. Application startup, the seeded states, login behavio
 
 The two deep cases use similar Git hosting workflows. This keeps the comparison controlled and limits the range of backends measured. The authenticated cases rely on the specified seed and landing pages. The proposed plans should be reviewed against those local pages before execution.
 
-The generic runner reports configured API, PostgreSQL and diagnosis checks. Use the bundled task app to measure tool choices by all four autonomous specialists. Source-based diagnosis and generic business-record cleanup have no profiles in this dataset. The external scenarios leave business data untouched during the workflow, and the setup instructions provide reset steps for the seeded instances.
+The generic runner reports configured API, PostgreSQL and diagnosis checks. Source-based diagnosis and generic business-record cleanup have no profiles in this dataset. The external scenarios leave business data untouched during the workflow, and the setup instructions provide reset steps for the seeded instances.
 
 Run `python -m testing-benchmark.validate` from the project root to repeat the offline input checks.

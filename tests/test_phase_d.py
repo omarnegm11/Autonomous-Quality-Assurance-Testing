@@ -16,7 +16,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from phase_c_sites import functional_site
 from qa_poc.browser_actions import FunctionalBrowser, UncertainSubmission
 from qa_poc.browser_workflow import run_reviewed_workflow
-from qa_poc.config import Settings
+from qa_poc.config import FixtureSettings
 from qa_poc.deep_contracts import ApiCheck, VerificationProfile
 from qa_poc.evaluators import EvidenceUnavailable, matches, value_at
 from qa_poc.source_verification import SourceVerifier
@@ -65,7 +65,7 @@ def test_source_binding_rejects_version_mismatch_and_changed_file(tmp_path):
 
 
 @contextmanager
-def application(kind, engine, deployment):
+def application(kind, engine, deployment, *, receipt=False, drop_write=False):
     catalog = kind == "catalog"
     table = "phase_d_" + uuid4().hex[:12]
     id_column = "copy_id" if catalog else "ticket"
@@ -117,6 +117,8 @@ def application(kind, engine, deployment):
             path = url.path
             if path == "/":
                 self.reply(200, '<a href="/status">Service status</a> <a href="/create">Open request</a>')
+            elif receipt and path == "/receipt":
+                self.reply(200, f"Request saved: {identifier}" if row(identifier) else "Request missing")
             elif path == "/status":
                 self.reply(200, CATALOG_BANNER if catalog else DISPATCH_BANNER)
             elif path == "/create":
@@ -148,8 +150,12 @@ def application(kind, engine, deployment):
                 self.reply(404)
                 return
             marker = parse_qs(self.rfile.read(int(self.headers["Content-Length"])).decode())["marker"][0]
-            with engine.begin() as db:
-                insert(db, identifier, marker)
+            if not drop_write:
+                with engine.begin() as db:
+                    insert(db, identifier, marker)
+            if receipt:
+                self.reply(200, f'<p>Request saved: {identifier}</p><a href="/receipt">View receipt</a>')
+                return
             self.reply(200, "<p>Request saved</p>")
 
         def do_DELETE(self):
@@ -199,7 +205,7 @@ def application(kind, engine, deployment):
 @integration
 @pytest.mark.parametrize("kind", ["catalog", "dispatch"])
 def test_independent_api_db_source_replay_and_cleanup(tmp_path, monkeypatch, kind):
-    settings = Settings()
+    settings = FixtureSettings()
     monkeypatch.setenv("PHASE_D_VERIFIER", settings.verifier_database_url.get_secret_value())
     engine = create_engine(settings.test_database_url.get_secret_value())
     verifier = create_engine(settings.verifier_database_url.get_secret_value())
@@ -254,7 +260,7 @@ def test_uncertain_business_submission_is_reconciled_without_repeating_post(tmp_
         raise UncertainSubmission("Fixture lost a response after commit")
 
     monkeypatch.setattr(FunctionalBrowser, "_submit", lose_confirmation)
-    engine = create_engine(Settings().test_database_url.get_secret_value())
+    engine = create_engine(FixtureSettings().test_database_url.get_secret_value())
     try:
         with application("catalog", engine, {}) as (url, profile, counts, unrelated, owned):
             workflow = plan(url, [step("created", "Request saved", ["click", "fill", "submit"])])
@@ -293,3 +299,51 @@ def test_replay_never_repeats_a_committed_form(tmp_path):
         assert report["assertions"][0]["outcome"] == "FAIL"
         assert report["bug_candidates"][0]["diagnosis"]["replay"][0]["outcome"] == "INCONCLUSIVE"
         assert counts["/reserve"] == 1
+
+@integration
+@pytest.mark.parametrize("lost", [False, True], ids=["clean", "lost-write"])
+def test_dispatch_receipt_persistence_and_independent_replay(tmp_path, monkeypatch, lost):
+    cfg = FixtureSettings()
+    monkeypatch.setenv("PHASE_D_VERIFIER", cfg.verifier_database_url.get_secret_value())
+    engine = create_engine(cfg.test_database_url.get_secret_value())
+    signatures = []
+    try:
+        # Each attempt starts a separate deployment with a new table, session and run marker.
+        for attempt in range(2):
+            with application("dispatch", engine, {}, receipt=True, drop_write=lost) as site:
+                url, profile, counts, unrelated, owned = site
+                profile.pop("openapi_path")
+                profile["checks"] = [
+                    {"id": "api_receipt", "layer": "api", "path": "/dispatch/tickets/box-A3",
+                     "status_only": True, "status": 200, "expected": 200, "depends_on": ["saved"]},
+                    {"id": "db_receipt", "layer": "database", "table": profile["checks"][1]["table"],
+                     "row_count": True, "run_marker": True, "key_column": "marker", "expected": "one",
+                     "depends_on": ["saved"]},
+                ]
+                workflow = plan(url, [
+                    step("saved", "Request saved: box-A3", ["click", "fill", "submit"]),
+                    step("reloaded", "Request saved: box-A3", ["click", "reload"], depends_on=["saved"]),
+                ], data={"marker": "sample"})
+                actions = Script([action("click", "Open request"), action("fill", "Test reference", data_key="marker"),
+                                  action("submit", "Save test request"), action("check"),
+                                  action("click", "View receipt"), action("reload"), action("check")])
+                report, _ = run_reviewed_workflow(config(tmp_path / str(attempt)), workflow, chooser=actions,
+                                                   verification=VerificationProfile.model_validate(profile))
+                checks = {a["rule_id"]: a for a in report["assertions"]}
+                assert checks["saved"]["outcome"] == "PASS"
+                ids = ("reloaded", "api_receipt", "db_receipt")
+                assert all(checks[key]["outcome"] == ("FAIL" if lost else "PASS") for key in ids)
+                signatures.append([checks[key]["actual"] for key in ids])
+                if lost:
+                    repeats = {bug["rule_id"]: bug["diagnosis"]["replay"][0]["outcome"]
+                               for bug in report["bug_candidates"] if bug["rule_id"] in ids[1:]}
+                    assert repeats == dict.fromkeys(ids[1:], "REPRODUCED")
+                    # No discovered owned key means no authorized delete.
+                    assert report["cleanup"]["outcome"] == "INCONCLUSIVE"
+                else:
+                    assert report["cleanup"]["outcome"] == "PASS"
+                assert counts["post"] == 1 and counts["delete"] == int(not lost)
+                assert unrelated() and not owned()
+        assert signatures[0] == signatures[1]
+    finally:
+        engine.dispose()

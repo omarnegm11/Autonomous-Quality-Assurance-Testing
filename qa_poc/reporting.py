@@ -90,11 +90,17 @@ def report(board, store, cleanup):
         diagnosis = board.diagnoses.get(rule, {})
         related_refs = list(board.assertions[rule].evidence_refs)
         attempts = diagnosis.get("replay", [])
+        if attempts and not diagnosis:
+            diagnosis = {"rule_id": rule, "replay": attempts, "reproduction_attempts": len(attempts),
+                         "behavioral_status": "OBSERVED", "root_cause_status": "UNCONFIRMED",
+                         "uncertainty": "Investigation ended before the final diagnosis."}
         reproduction = "NOT_ATTEMPTED"
         if attempts:
             reproduction = attempts[-1].get("outcome") or "NOT_REPRODUCED"
             if any(attempt.get("reproduced") or attempt.get("outcome") == "REPRODUCED" for attempt in attempts):
                 reproduction = "REPRODUCED"
+        if {a.get("reproduced") for a in attempts} >= {True, False}:
+            reproduction = "INCONSISTENT"
         diagnosis_evidence = any(ref in known_evidence for ref in diagnosis.get("evidence_refs", []))
         source_hint = diagnosis_evidence and diagnosis.get("root_cause_status") == "LIKELY"
         if rule in unavailable:
@@ -107,7 +113,7 @@ def report(board, store, cleanup):
             level = "OBSERVED_MISMATCH"
         for event in board.action_history:
             args = event["proposal"]["arguments"]
-            if (args.get("rule_id") == rule or args.get("task_id") in board.cleanup_records
+            if (args.get("rule_id") == rule
                     or event["result"]["action_id"] == board.assertions[rule].action_id):
                 related_refs.extend(event["result"]["evidence_refs"])
         bugs.append({"run_id": board.run_id, "workflow_id": board.assertions[rule].workflow_id, "rule_id": rule,
@@ -119,7 +125,7 @@ def report(board, store, cleanup):
             "evidence_level": level, "reproduction_outcome": reproduction, "independent_cause": "NOT_ESTABLISHED",
             "diagnosis": diagnosis, "evidence_refs": list(dict.fromkeys(related_refs)), "cleanup": cleanup})
     data = {"run_id": board.run_id, "execution_mode": board.mode, "target_rules": board.target_rules,
-        "llm_execution": "ATTEMPTED_SEE_TRACE" if board.mode in {"llm", "browser_llm"} else "NOT_REQUESTED",
+        "llm_execution": "ATTEMPTED_SEE_TRACE" if board.mode == "browser_llm" else "NOT_REQUESTED",
         "target": board.target.model_dump(mode="json") if board.target else None,
         "objective": board.plan.objective.model_dump(mode="json") if board.plan else None,
         "capabilities": sorted(capability.value for capability in board.capabilities),
@@ -136,7 +142,7 @@ def report(board, store, cleanup):
         "agent_reviews": board.agent_reviews,
         "agent_activity": {role: specialist_activity(board, store, role)
             for role in ("ui_explorer", "api_explorer", "auth_db_explorer", "diagnosis")},
-        "limitations": ["Deterministic baseline cannot establish autonomous model behavior"] if board.mode not in {"llm", "browser_llm"} else ["Bounded exploration does not prove universal correctness"]}
+        "limitations": ["This run did not use a live model"] if board.mode != "browser_llm" else ["Bounded exploration does not prove universal correctness"]}
     store.write("assertions.json", data["assertions"])
     store.write("report.json", data)
     return data

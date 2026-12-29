@@ -36,7 +36,7 @@ def test_freeze_checks_all_pairs_and_rejects_drift(tmp_path):
         job = job_for(row["trial"], row["mode"], "http://localhost:8000", "Show", "Ready", True)
         body = job.model_dump(mode="json")
         expected = {"visible_result": "FAIL" if seeded else "PASS"}
-        if row["case"] in {"tasks-cross-layer", "tasks-edit-delete", "booking-cross-layer-cleanup"}:
+        if row["case"] in {"dispatch-cross-layer", "dispatch-cleanup", "booking-cross-layer-cleanup"}:
             body["launch"]["plan"]["request"]["allow_submit"] = True
             body["launch"]["verification"] = {
                 "database_url_env": "QA_VERIFIER_SYNTHETIC",
@@ -47,10 +47,10 @@ def test_freeze_checks_all_pairs_and_rejects_drift(tmp_path):
                 ],
             }
             expected.update(api_check="PASS", db_check="PASS")
-        reload_required = row["case"] in {"tasks-reload-created", "shopping-reload"}
+        reload_required = row["case"] in {"dispatch-reload", "shopping-reload"}
         if reload_required:
             body["launch"]["plan"]["steps"][0]["actions"].append("reload")
-        cleanup = row["case"] in {"tasks-edit-delete", "booking-cross-layer-cleanup"}
+        cleanup = row["case"] in {"dispatch-cleanup", "booking-cross-layer-cleanup"}
         if cleanup:
             body["launch"]["verification"]["resources"] = {
                 "submit_path": "/reserve", "lookup_path": "/records", "lookup_parameter": "reference",

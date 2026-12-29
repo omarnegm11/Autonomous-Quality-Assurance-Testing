@@ -70,7 +70,7 @@ class Blackboard(BaseModel):
     evidence: list[EvidenceRecord] = Field(default_factory=list)
     coverage: list[str] = Field(default_factory=list)
     observations: list[dict[str, Any]] = Field(default_factory=list)
-    identities: list[str] = Field(default_factory=lambda: ["user_a", "user_b"])
+    identities: list[str] = Field(default_factory=list)
     session_refs: dict[str, str] = Field(default_factory=dict)
     records: dict[int, dict[str, Any]] = Field(default_factory=dict)
     action_history: list[dict[str, Any]] = Field(default_factory=list)

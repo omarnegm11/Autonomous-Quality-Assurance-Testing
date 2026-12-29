@@ -63,7 +63,7 @@ def test_dashboard_test_account_references_survive_restart_with_local_env(tmp_pa
 
 @pytest.mark.skipif(os.getenv("QA_INTEGRATION") != "1", reason="Requires real Chromium")
 @pytest.mark.skipif(os.name != "nt", reason="Saved projects use Windows DPAPI")
-def test_dashboard_browser_worker_completes_without_task_databases(tmp_path, monkeypatch):
+def test_dashboard_browser_worker_completes_without_databases(tmp_path, monkeypatch):
     from test_phase_e_mock import model_server
     monkeypatch.delenv("GROQ_API_KEY", raising=False)
     choosing = Event()
@@ -263,11 +263,11 @@ def test_dashboard_authentication_and_guest_isolation(tmp_path, monkeypatch):
 @pytest.mark.skipif(os.getenv("QA_INTEGRATION") != "1", reason="Requires Chromium and PostgreSQL")
 def test_dashboard_full_stack_verification_and_cleanup(tmp_path, monkeypatch):
     from sqlalchemy import create_engine
-    from qa_poc.config import Settings
+    from qa_poc.config import FixtureSettings
     from test_phase_d import application, source_bundle
     from test_phase_e_mock import model_server
 
-    cfg = Settings()
+    cfg = FixtureSettings()
     monkeypatch.setenv("QA_VERIFIER_PHASE_E", cfg.verifier_database_url.get_secret_value())
     engine = create_engine(cfg.test_database_url.get_secret_value(), connect_args={"connect_timeout": 5})
     root = tmp_path / "source"

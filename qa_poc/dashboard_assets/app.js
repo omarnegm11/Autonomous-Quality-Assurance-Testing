@@ -4,7 +4,6 @@ const icon=name=>`<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path
 const $=id=>document.getElementById(id), esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 document.querySelectorAll('[data-icon]').forEach(node=>node.innerHTML=icon(node.dataset.icon));
 const agents=[['ui_explorer','UI explorer','Browser interactions & journeys','browser','ui'],['api_explorer','API explorer','Endpoints & response contracts','code','api'],['auth_db_explorer','Auth & database','Access controls & data integrity','shield','auth'],['diagnosis','Diagnosis','Evidence, reproduction & source','search','diagnosis']];
-const ruleLabels={LOGIN_PROTECTED:'Authenticated access',LOGOUT_REVOKES_SESSION:'Logout revokes session',TASK_PERSISTENCE:'Persistence after reload',API_VALUES_MATCH:'API value consistency',DB_VALUES_MATCH:'Database value consistency',TASK_EDIT:'Cross-layer task editing',TASK_DELETE:'Task deletion',OWNER_ONLY_EDIT:'Owner-only editing',OWNER_UI_ISOLATION:'User interface isolation'};
 const state={projects:[],defaults:{},inherited:{},projectId:null,runId:null,currentRunId:null,snapshot:null,source:null,filter:'all',runs:[],busy:false,frameUrl:null,lastFrame:null,formDirty:false,view:'workspace',eventKey:''};
 const active=()=>state.snapshot&&['STARTING','RUNNING','STOPPING'].includes(state.snapshot.status);
 const format=n=>Number(n||0).toLocaleString(), title=value=>String(value||'').replaceAll('_',' ').replace(/\b\w/g,c=>c.toUpperCase());
@@ -28,7 +27,6 @@ function updateProjects() {
   updateControls();
 }
 const projectForm = $('project-form');
-const kind = projectForm.elements.kind;
 const approved = $('generic-approved');
 const apiChecks = $('api-checks');
 let verificationOrder = [];
@@ -38,13 +36,6 @@ const projectJson = (id, fallback = null) => {
   try { return JSON.parse(value); }
   catch { throw Error(`Use valid JSON in ${$(id).closest('label').firstChild.textContent.trim()}.`); }
 };
-function showProjectKind() {
-  document.querySelectorAll('[data-project-kind]').forEach(section => {
-    const show = section.dataset.projectKind === kind.value;
-    section.hidden = !show;
-    section.querySelectorAll('input, textarea, select, button').forEach(input => { input.disabled = !show; });
-  });
-}
 function fillRequest(request) {
   $('generic-objective').value = request?.objective.description || '';
   $('generic-expected').value = request?.objective.expected_outcomes.join('\n') || '';
@@ -140,6 +131,13 @@ apiChecks.addEventListener('click', event => {
   $('add-api-check').focus();
   apiChecks.dispatchEvent(new Event('input', {bubbles:true}));
 });
+function showStrategy() {
+  const mode = projectForm.elements.mode.value;
+  $('strategy-fixed').hidden = mode !== 'fixed';
+  $('strategy-seed').hidden = mode !== 'random';
+  projectForm.elements.seed.disabled = mode !== 'random';
+}
+projectForm.elements.mode.addEventListener('change', showStrategy);
 function fillForm(project) {
   for (const input of projectForm.elements) {
     if (!input.name) continue;
@@ -147,18 +145,19 @@ function fillForm(project) {
     else if (input.type === 'checkbox') input.checked = Boolean(project[input.name]);
     else if (project[input.name] !== undefined) input.value = project[input.name];
   }
-  kind.value = state.projectId ? project.kind || 'task' : 'browser';
   if (!state.projectId) {
     projectForm.elements.app_url.value = '';
     projectForm.elements.name.value = '';
   }
+  projectForm.elements.mode.value = project.mode || 'llm';
+  $('fixed-actions').value = project.fixed?.length ? JSON.stringify(project.fixed, null, 2) : '';
+  showStrategy();
   fillRequest(project.browser_request);
   $('generic-plan').value = project.browser_plan ? JSON.stringify(project.browser_plan, null, 2) : '';
   $('generic-credentials').value = Object.keys(project.browser_credentials || {}).length ?
     JSON.stringify(project.browser_credentials, null, 2) : '';
   fillVerification(project.browser_verification);
   approved.checked = false;
-  showProjectKind();
   const flags = project.secrets_configured || state.inherited;
   document.querySelectorAll('[data-secret-status]').forEach(node => {
     const configured = flags[node.dataset.secretStatus];
@@ -182,7 +181,6 @@ projectForm.addEventListener('input', event => {
   $('save-status').textContent = 'Unsaved changes';
   updateControls();
 });
-kind.addEventListener('change', showProjectKind);
 function browserRequest() {
   const previous = projectJson('generic-plan')?.request;
   return {
@@ -200,7 +198,7 @@ function browserRequest() {
 }
 async function saveProject({omitPlan = false} = {}) {
   if (!projectForm.reportValidity()) throw Error('Complete the required configuration fields.');
-  const body = {secret_updates: {}};
+  const body = {kind:'browser', secret_updates: {}};
   for (const input of projectForm.elements) {
     if (!input.name || input.disabled) continue;
     if (input.hasAttribute('data-secret')) {
@@ -211,6 +209,7 @@ async function saveProject({omitPlan = false} = {}) {
     }
   }
   if (body.kind === 'browser') {
+    body.fixed = body.mode === 'fixed' ? projectJson('fixed-actions', []) : [];
     body.browser_request = browserRequest();
     body.browser_plan = omitPlan ? null : projectJson('generic-plan');
     body.browser_credentials = projectJson('generic-credentials', {});
@@ -279,7 +278,7 @@ function updateControls() {
   for (const id of ['project-picker', 'new-project', 'save-project', 'validate-project']) {
     $(id).disabled = state.busy;
   }
-  $('generic-draft').disabled = state.busy || kind.value !== 'browser';
+  $('generic-draft').disabled = state.busy;
   $('stop-run').disabled = !anyActive || state.busy || state.snapshot?.status === 'STOPPING';
   $('show-report').disabled = !state.snapshot?.report_available;
 }
@@ -334,7 +333,7 @@ $('stop-run').addEventListener('click',async()=>{state.busy=true;updateControls(
 function renderAgents(snapshot) {
   const status = snapshot?.agent_status || {};
   const isLive = active();
-  const reviewedFinished = snapshot?.mode === 'browser_llm' && snapshot.status === 'COMPLETED';
+  const reviewedFinished = snapshot?.status === 'COMPLETED';
   const apiChecks = (snapshot?.assertions || []).filter(check => check.workflow_id === 'api');
   $('agent-grid').innerHTML = agents.map(([role, name, description, glyph, cls]) => {
     const info = status[role] || {};
@@ -349,7 +348,7 @@ function renderAgents(snapshot) {
 function evidenceLinks(runId,refs){return `<div class="evidence-list">${(refs||[]).map(ref=>`<a href="/api/runs/${encodeURIComponent(runId)}/artifacts/${ref.split('/').map(encodeURIComponent).join('/')}" target="_blank" rel="noopener">${esc(ref)}</a>`).join('')}</div>`;}
 function renderEvents(snapshot){const events=(snapshot?.events||[]).filter(e=>state.filter==='all'||(e.proposal?.agent||e.agent)===state.filter);const key=JSON.stringify([events,state.filter]);if(key===state.eventKey)return;state.eventKey=key;const feed=$('activity-feed');const nearBottom=feed.scrollHeight-feed.scrollTop-feed.clientHeight<80;$('event-count').textContent=`${snapshot?.events?.length||0} events`;feed.innerHTML=events.length?events.map(event=>{const role=event.proposal?.agent||event.agent;const name=agents.find(a=>a[0]===role)?.[1]||'Run';const ok=event.result?.ok!==false&&event.kind!=='errors';const action=event.proposal?.tool?title(event.proposal.tool):title(event.event||event.error_type||'Event');const reason=event.proposal?.reason||event.message||(event.wait_seconds?`Retrying after ${event.wait_seconds.toFixed(1)} seconds`:'');const timeText=event.timestamp?new Date(event.timestamp).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit',second:'2-digit'}):'';return `<div class="event"><span class="event-symbol ${ok?'':'error'}">${icon(ok?'check':'close')}</span><div class="event-body"><div class="event-meta"><span class="event-agent">${esc(name)}</span><time>${esc(timeText)}</time></div><p><strong>${esc(action)}</strong>${event.result?' · '+(ok?'Executed':'Inconclusive'):''}</p>${reason?`<p>${esc(reason)}</p>`:''}${event.result?`<details><summary>View observation</summary><pre>${esc(JSON.stringify(event.result.observation,null,2))}</pre>${evidenceLinks(snapshot.run_id,event.result.evidence_refs)}</details>`:''}</div></div>`;}).join(''):'<div class="empty-state">No activity for this selection yet.</div>';if(nearBottom)feed.scrollTop=feed.scrollHeight;}
 document.querySelectorAll('[data-agent]').forEach(button=>button.addEventListener('click',()=>{state.filter=button.dataset.agent;document.querySelectorAll('[data-agent]').forEach(node=>node.classList.toggle('active',node===button));renderEvents(state.snapshot);}));
-function renderSnapshot(snapshot){state.snapshot=snapshot;const isLive=active();if(isLive)state.currentRunId=snapshot.run_id;else if(state.currentRunId===snapshot.run_id)state.currentRunId=null;$('run-state').textContent=title(snapshot.status);$('run-state').className='badge '+snapshot.status;$('run-meta').textContent=[snapshot.metadata?.project_name,snapshot.run_id].filter(Boolean).join(' · ')+(snapshot.metadata?.workflow==='authentication'?' / Authentication':'')+' · '+(snapshot.started_at?new Date(snapshot.started_at).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}):'Connecting');renderAgents(snapshot);renderEvents(snapshot);$('feed-status').textContent=isLive?'Connected':'Run ended';$('browser-url').textContent=snapshot.metadata?.app_url||currentProject()?.app_url||'Target browser';$('browser-live').classList.toggle('live',isLive&&Boolean(snapshot.frame));const hasFrame=Boolean(snapshot.frame);$('browser-frame').hidden=!hasFrame;$('browser-empty').hidden=hasFrame;$('frame-status').textContent=hasFrame?(isLive?'Live · ':'Last frame · ')+new Date(snapshot.frame.captured_at*1000).toLocaleTimeString():isLive?'Connecting to the browser…':'No browser frames captured';if(hasFrame&&state.lastFrame!==snapshot.frame.captured_at){state.lastFrame=snapshot.frame.captured_at;refreshFrame();}renderPointer();const checks=snapshot.assertions||[];const count=outcome=>checks.filter(c=>c.outcome===outcome).length;$('pass-count').textContent=count('PASS');$('fail-count').textContent=count('FAIL');$('blocked-count').textContent=count('BLOCKED')+count('INCONCLUSIVE');$('actions-used').textContent=format((snapshot.budgets.actions || 0) + (snapshot.budgets.api_requests || 0) + (snapshot.budgets.database_reads || 0))+(snapshot.metadata?.limits?' / '+format(snapshot.metadata.limits.actions):'');$('tokens-used').textContent=format(snapshot.budgets.model_tokens);$('execution-mode').textContent={llm:'Autonomous agents',browser_llm:'Reviewed browser',baseline:'Fixed suite',random:'Random baseline'}[snapshot.mode]||'Connecting';$('check-list').innerHTML=checks.map(c=>`<div class="check-item ${esc(c.outcome)}">${icon(c.outcome==='PASS'?'check':c.outcome==='FAIL'?'close':'history')}<span>${esc(ruleLabels[c.rule_id]||title(c.rule_id))}</span><span class="badge ${esc(c.outcome)}">${esc(c.outcome)}</span></div>`).join('');$('result-subtitle').textContent=snapshot.stop_reason||(isLive?'Checks update as the agents collect evidence':'Evidence-backed checks across every layer');updateControls();}
+function renderSnapshot(snapshot){state.snapshot=snapshot;const isLive=active();if(isLive)state.currentRunId=snapshot.run_id;else if(state.currentRunId===snapshot.run_id)state.currentRunId=null;$('run-state').textContent=title(snapshot.status);$('run-state').className='badge '+snapshot.status;$('run-meta').textContent=[snapshot.metadata?.project_name,snapshot.run_id].filter(Boolean).join(' · ')+' · '+(snapshot.started_at?new Date(snapshot.started_at).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}):'Connecting');renderAgents(snapshot);renderEvents(snapshot);$('feed-status').textContent=isLive?'Connected':'Run ended';$('browser-url').textContent=snapshot.metadata?.app_url||currentProject()?.app_url||'Target browser';$('browser-live').classList.toggle('live',isLive&&Boolean(snapshot.frame));const hasFrame=Boolean(snapshot.frame);$('browser-frame').hidden=!hasFrame;$('browser-empty').hidden=hasFrame;$('frame-status').textContent=hasFrame?(isLive?'Live · ':'Last frame · ')+new Date(snapshot.frame.captured_at*1000).toLocaleTimeString():isLive?'Connecting to the browser…':'No browser frames captured';if(hasFrame&&state.lastFrame!==snapshot.frame.captured_at){state.lastFrame=snapshot.frame.captured_at;refreshFrame();}renderPointer();const checks=snapshot.assertions||[];const count=outcome=>checks.filter(c=>c.outcome===outcome).length;$('pass-count').textContent=count('PASS');$('fail-count').textContent=count('FAIL');$('blocked-count').textContent=count('BLOCKED')+count('INCONCLUSIVE');$('actions-used').textContent=format((snapshot.budgets.actions || 0) + (snapshot.budgets.api_requests || 0) + (snapshot.budgets.database_reads || 0))+(snapshot.metadata?.limits?' / '+format(snapshot.metadata.limits.actions):'');$('tokens-used').textContent=format(snapshot.budgets.model_tokens);$('execution-mode').textContent={browser_llm:'Model agents',browser_fixed:'Fixed regression',browser_random:'Random permitted actions',browser_adaptive:'Local adaptive'}[snapshot.mode]||'Connecting';$('check-list').innerHTML=checks.map(c=>`<div class="check-item ${esc(c.outcome)}">${icon(c.outcome==='PASS'?'check':c.outcome==='FAIL'?'close':'history')}<span>${esc(title(c.rule_id))}</span><span class="badge ${esc(c.outcome)}">${esc(c.outcome)}</span></div>`).join('');$('result-subtitle').textContent=snapshot.stop_reason||(isLive?'Checks update as the agents collect evidence':'Evidence-backed checks across every layer');updateControls();}
 function renderPointer() {
   const image = $('browser-frame');
   const pointer = state.snapshot?.frame?.pointer;
@@ -373,7 +372,7 @@ setInterval(()=>{if(active()&&state.view==='workspace'&&!document.hidden)refresh
 async function selectRun(runId){if(state.source)state.source.close();state.runId=runId;state.lastFrame=null;state.eventKey='';$('live-pointer').hidden=true;const snapshot=await api(`/api/runs/${runId}`);renderSnapshot(snapshot);if(active()){const source=new EventSource(`/api/runs/${runId}/events`);state.source=source;source.addEventListener('snapshot',event=>{if(state.runId!==runId)return;const data=JSON.parse(event.data);renderSnapshot(data);if(!active()){source.close();loadRuns().catch(()=>{});}});source.onerror=()=>{if(active())$('feed-status').textContent='Reconnecting…';};}}
 $('expand-browser').addEventListener('click',async()=>{const panel=$('browser-panel');if(document.fullscreenElement){await document.exitFullscreen();return;}if(panel.classList.contains('expanded')){panel.classList.remove('expanded');return;}try{await panel.requestFullscreen();}catch{panel.classList.add('expanded');}});
 document.addEventListener('keydown',e=>{if(e.key==='Escape')$('browser-panel').classList.remove('expanded');});
-async function loadRuns(){const data=await api('/api/runs');state.runs=data.runs;state.currentRunId=data.current_run_id;$('run-count').textContent=data.runs.length;$('history-total').textContent=`${format(data.runs.length)} saved runs`;$('history-body').innerHTML=data.runs.length?data.runs.map(run=>`<tr><td><strong>${esc(run.project_name)}</strong><small>${esc(run.run_id)}</small></td><td>${run.started_at?esc(new Date(run.started_at).toLocaleString()):'—'}</td><td><span class="badge ${run.active?'RUNNING':''}">${esc(run.active?'Running':{llm:'Autonomous agents',browser_llm:'Reviewed browser',baseline:'Fixed suite',random:'Random baseline'}[run.mode]||run.mode)}</span></td><td>${run.report_available?`<span class="history-count">${run.counts.PASS} passed</span><span class="history-count fail">${run.counts.FAIL} failed</span>`:'Report pending'}</td><td><div class="table-actions"><button class="button secondary small" data-open-run="${run.run_id}">Open run</button><button class="button secondary small" data-report-run="${run.run_id}" ${run.report_available?'':'disabled'}>Show Report</button></div></td></tr>`).join(''):'<tr><td colspan="5"><div class="empty-state">Your completed runs will appear here.</div></td></tr>';updateControls();return data;}
+async function loadRuns(){const data=await api('/api/runs');state.runs=data.runs;state.currentRunId=data.current_run_id;$('run-count').textContent=data.runs.length;$('history-total').textContent=`${format(data.runs.length)} saved runs`;$('history-body').innerHTML=data.runs.length?data.runs.map(run=>`<tr><td><strong>${esc(run.project_name)}</strong><small>${esc(run.run_id)}</small></td><td>${run.started_at?esc(new Date(run.started_at).toLocaleString()):'—'}</td><td><span class="badge ${run.active?'RUNNING':''}">${esc(run.active?'Running':{browser_llm:'Model agents',browser_fixed:'Fixed regression',browser_random:'Random permitted actions',browser_adaptive:'Local adaptive'}[run.mode]||run.mode)}</span></td><td>${run.report_available?`<span class="history-count">${run.counts.PASS} passed</span><span class="history-count fail">${run.counts.FAIL} failed</span>`:'Report pending'}</td><td><div class="table-actions"><button class="button secondary small" data-open-run="${run.run_id}">Open run</button><button class="button secondary small" data-report-run="${run.run_id}" ${run.report_available?'':'disabled'}>Show Report</button></div></td></tr>`).join(''):'<tr><td colspan="5"><div class="empty-state">Your completed runs will appear here.</div></td></tr>';updateControls();return data;}
 $('refresh-runs').addEventListener('click',()=>loadRuns().catch(error=>notify(error.message,true)));
 $('history-body').addEventListener('click',async event=>{const open=event.target.closest('[data-open-run]'),report=event.target.closest('[data-report-run]');try{if(open){await selectRun(open.dataset.openRun);showView('workspace');}if(report)await showReport(report.dataset.reportRun);}catch(error){notify(error.message,true);}});
 function reportIssue(runId, issue) {
@@ -410,7 +409,7 @@ function renderSource(bug, index) {
   const label = ['VERIFIED', 'CONFIRMED'].includes(status) ? 'Verified' : 'Suspected';
   const lines = source.lines.map(row => `<span class="source-row"><span class="source-number">${esc(row.line)}</span><span class="source-text">${esc(row.text)}</span></span>`).join('\n');
   return `<article class="source-card" id="report-source-${index}">
-    <div class="source-header"><div><h4>${esc(ruleLabels[bug.rule_id] || bug.rule_id)}</h4>
+    <div class="source-header"><div><h4>${esc(bug.rule_id)}</h4>
       <code>${esc(source.file)}</code></div><span class="badge">${label}</span>
       <button type="button" class="button secondary small" data-copy-source>Copy code</button></div>
     <pre tabindex="0" aria-label="Numbered source snippet"><code>${lines}</code></pre>
@@ -426,7 +425,7 @@ function renderFinding(runId, bug, index) {
     return `<p>Attempt ${esc(replay.attempt)} · ${esc(title(outcome))}</p>
       ${replay.reason ? `<p>${esc(replay.reason)}</p>` : ''}${steps.length ? `<ol>${steps.join('')}</ol>` : ''}`;
   }).join('');
-  return `<article class="finding"><h4>${esc(ruleLabels[bug.rule_id] || bug.rule_id)}</h4>
+  return `<article class="finding"><h4>${esc(bug.rule_id)}</h4>
     <div class="report-meta"><span>Evidence · ${esc(title(bug.evidence_level || bug.behavioral_status))}</span>
     <span>Independent cause · ${esc(title(bug.independent_cause || 'NOT_ESTABLISHED'))}</span></div>
     ${diagnosis.explanation ? `<p>${esc(diagnosis.explanation)}</p>` : ''}
@@ -457,7 +456,7 @@ async function showReport(runId) {
     `<div class="report-stat"><strong>${checks.filter(check => check.outcome === outcome).length}</strong>
     <span>${title(outcome)}</span></div>`).join('');
   const checkDetails = checks.map(check => `<details class="report-check"><summary>
-    <span>${esc(ruleLabels[check.rule_id] || check.rule_id)}</span>
+    <span>${esc(check.rule_id)}</span>
     <span class="badge ${esc(check.outcome)}">${esc(check.outcome)}</span></summary>
     <div class="detail-content"><p>Expected</p><pre>${esc(JSON.stringify(check.expected, null, 2))}</pre>
     <p>Observed</p><pre>${esc(JSON.stringify(check.actual, null, 2))}</pre>

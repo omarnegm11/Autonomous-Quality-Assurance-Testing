@@ -6,7 +6,7 @@ from playwright.sync_api import sync_playwright
 from sqlalchemy import create_engine
 
 from phase_e_sites import DAY, booking, shopping
-from qa_poc.config import ModelBrowserSettings, Settings
+from qa_poc.config import ModelBrowserSettings, FixtureSettings
 from qa_poc.experiments import PublicJob, run_public_job
 from test_phase_c import plan, step
 
@@ -37,7 +37,7 @@ def test_shop_filter_sort_and_persistent_cart(monkeypatch):
 
 @integration
 def test_booking_browser_api_postgres_and_scoped_cleanup(tmp_path, monkeypatch):
-    cfg = Settings()
+    cfg = FixtureSettings()
     engine = create_engine(cfg.test_database_url.get_secret_value(), connect_args={"connect_timeout": 5})
     monkeypatch.setenv("QA_VERIFIER_PHASE_E", cfg.verifier_database_url.get_secret_value())
     marker = "fixture-phase-e-booking"
@@ -102,7 +102,7 @@ def test_library_reservation_validation_and_preferences(monkeypatch):
 
 @integration
 def test_booking_native_date_and_invalid_availability(tmp_path):
-    cfg = Settings()
+    cfg = FixtureSettings()
     engine = create_engine(cfg.test_database_url.get_secret_value(), connect_args={"connect_timeout": 5})
     try:
         with booking(engine) as (url, _, _):
@@ -131,41 +131,43 @@ def test_booking_native_date_and_invalid_availability(tmp_path):
 @integration
 def test_first_party_drafts_run_fixed_against_fresh_clean_fixtures(tmp_path, monkeypatch):
     from pathlib import Path
+    from test_phase_d import application
     from phase_c_sites import functional_site
     from qa_poc.experiments import load
     from scripts.phase_e_public_drafts import drafts
 
-    cfg = Settings()
+    cfg = FixtureSettings()
     engine = create_engine(cfg.test_database_url.get_secret_value(), connect_args={"connect_timeout": 5})
     monkeypatch.setenv("QA_VERIFIER_PHASE_E", cfg.verifier_database_url.get_secret_value())
     monkeypatch.setenv("QA_BROWSER_LIBRARY_USER", "reader@example.test")
     monkeypatch.setenv("QA_BROWSER_LIBRARY_PASSWORD", "demo-pass")
+    monkeypatch.setenv("QA_VERIFIER_DISPATCH", cfg.verifier_database_url.get_secret_value())
     matrix = load(Path("docs/phase-e-matrix.json"))
     cfg = cfg.model_copy(update={"runs_dir": tmp_path / "runs"})
     try:
         factories = {"library": lambda: functional_site("library"), "shopping": shopping,
-                     "booking": lambda: booking(engine)}
-        for target in matrix["targets"]:
+                     "booking": lambda: booking(engine), "dispatch": lambda: application("dispatch", engine, {})}
+        controlled = [target for target in matrix["targets"] if not target["independent"]]
+        assert {target["id"] for target in controlled} == set(factories)
+        for target in controlled:
             name = target["id"]
-            if name not in factories:
-                continue
             for case in target["cases"]:
                 with factories[name]() as deployment:
                     url = deployment if name == "shopping" else deployment[0]
-                    if name == "booking":
-                        profile = deployment[1]
-                    else:
-                        # Validate only the selected target; booking supplies its actual profile in its own run.
-                        profile = None
+                    profile = deployment[1] if name == "booking" else None
+                    dispatch = deployment[1] if name == "dispatch" else None
+                    if dispatch:
+                        dispatch["database_url_env"] = "QA_VERIFIER_DISPATCH"
+                        dispatch["checks"] = dispatch["checks"][:2]
                     case_id = case["id"]
-                    subset = dict.fromkeys(factories, url)
-                    _, launch, fixed = next(row for row in drafts(matrix, subset, profile) if row[0] == case_id)
+                    _, launch, fixed = next(row for row in drafts(matrix, {name: url}, profile, dispatch)
+                                            if row[0] == case_id)
                     assert launch["approved"] is False
                     launch["approved"] = True
                     job = PublicJob.model_validate({"trial": case_id, "mode": "fixed", "launch": launch, "fixed": fixed})
                     result, folder = run_public_job(job, cfg, tmp_path / (case_id + ".json"))
                     assert all(a["outcome"] == "PASS" for a in result["assertions"]), case_id
-                    if case_id == "booking-cross-layer-cleanup":
+                    if case_id in {"booking-cross-layer-cleanup", "dispatch-cleanup", "dispatch-cross-layer"}:
                         from qa_poc.experiments import backed_removal
                         assert backed_removal(folder, result)
     finally:

@@ -70,12 +70,12 @@ def main():
         return
     import psycopg
     from psycopg import sql
-    passwords = {name: secrets.token_urlsafe(24) for name in ("qa_app", "qa_state", "qa_verifier")}
+    passwords = {name: secrets.token_urlsafe(24) for name in ("qa_app", "qa_verifier")}
     with psycopg.connect(host="127.0.0.1", port=55432, dbname="postgres", user="qa_admin",
                          password=admin_file.read_text().strip(), autocommit=True) as conn:
         for name, password in passwords.items():
             conn.execute(sql.SQL("CREATE ROLE {} LOGIN PASSWORD {}").format(sql.Identifier(name), sql.Literal(password)))
-        for name, owner in (("qa_app_test", "qa_app"), ("qa_agent_state", "qa_state")):
+        for name, owner in (("qa_app_test", "qa_app"), ):
             conn.execute(sql.SQL("CREATE DATABASE {} OWNER {}").format(sql.Identifier(name), sql.Identifier(owner)))
             conn.execute(sql.SQL("REVOKE ALL ON DATABASE {} FROM PUBLIC").format(sql.Identifier(name)))
         conn.execute("GRANT CONNECT ON DATABASE qa_app_test TO qa_verifier")
@@ -88,10 +88,8 @@ def main():
     content = (ROOT / ".env.example").read_text(encoding="utf-8")
     for role in passwords:
         content = content.replace(f"{role}:CHANGE_ME", f"{role}:{passwords[role]}")
-    content = content.replace("TEST_USER_A_PASSWORD=CHANGE_ME", "TEST_USER_A_PASSWORD=" + secrets.token_urlsafe(24))
-    content = content.replace("TEST_USER_B_PASSWORD=CHANGE_ME", "TEST_USER_B_PASSWORD=" + secrets.token_urlsafe(24))
     env_path.write_text(content, encoding="utf-8")
-    print("Local PostgreSQL ready on 127.0.0.1:55432. Separate databases and read-only verifier created.")
+    print("Local PostgreSQL ready on 127.0.0.1:55432. Fixture database and read-only verifier created.")
     print("Generated test credentials saved in ignored .env. LLM credentials remain unconfigured.")
 
 

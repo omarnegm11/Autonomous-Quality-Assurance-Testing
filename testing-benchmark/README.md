@@ -1,10 +1,9 @@
 # Agent testing benchmark
 
-The benchmark covers ten open-source web apps and the bundled task app. The external cases use synthetic fixtures on loopback addresses. Start with the bundled control, then run one deep case and one browser case before expanding to the rest.
+The benchmark covers ten open-source web apps with synthetic fixtures on loopback addresses.
 
 | Order | Coverage | Cases |
 |---|---|---|
-| P0 | Four autonomous specialists working together | Bundled task app in LLM mode |
 | P1 | Browser, read-only API and PostgreSQL, with replay enabled | Gitea and Gogs |
 | P2 | Model-selected login and browser navigation | BookStack, FreshRSS, Wiki.js and linkding |
 | P3 | Browser startup, reload, navigation and a label regression | TodoMVC, 2048, reveal.js and Bootstrap Starter |
@@ -46,12 +45,6 @@ For the authenticated BookStack case, pass its credential references.
 python -m qa_poc.cli run-browser testing-benchmark/workflows/bookstack-book.plan.json --approve --credentials testing-benchmark/credentials/bookstack.json
 ```
 
-For P0, prepare the bundled application and its existing database as shown in the project README. With the clean bundled build serving locally, use the normal specialist runner.
-
-```powershell
-python -m qa_poc.cli run --mode llm
-```
-
 ## Setup details
 
 ### Deep cases
@@ -76,7 +69,7 @@ For the paired 2048 regression, use a second copy of the pinned 2048 checkout. I
 
 1. Resolve common environment and runner blockers first. Record startup, seed, credential and blocked-request problems as environment or runner outcomes.
 2. Prioritize repeatable failures that block later steps, such as login or failure to reach a required page. Use the first failed assertion and actual tool activity to attribute the issue.
-3. Review confirmed false positives and missed failures next. Use the clean and changed 2048 pair and the bundled control. Treat missing evidence as a separate outcome from a supported failure.
+3. Review confirmed false positives and missed failures next. Use the clean and changed 2048 pair. Treat missing evidence as a separate outcome from a supported failure.
 4. Compare duration, model calls and estimated cost on repeated cases with equivalent state. Rank efficiency improvements after correctness.
 
-For a quick regression loop, use P0, one P1 case, and the two 2048 cases. Use the ten-site matrix when changing capabilities or measuring breadth. Keep a separate holdout if you tune prompts against this dataset.
+For a quick regression loop, use one P1 case, and the two 2048 cases. Use the ten-site matrix when changing capabilities or measuring breadth. Keep a separate holdout if you tune prompts against this dataset.

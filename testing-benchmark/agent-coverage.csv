@@ -1,5 +1,4 @@
 case_id,ui_explorer,auth_db_explorer,api_explorer,diagnosis,source
-bundled-control,Autonomous specialist,Autonomous specialist,Autonomous specialist,Autonomous specialist,Bundled implementation
 gitea-repo,Model-selected browser actions,None + configured PostgreSQL check,Configured GET check,Configured observation and replay,None
 gogs-repo,Model-selected browser actions,Configured PostgreSQL check,Configured GET check,Configured observation and replay,None
 bookstack-book,Model-selected browser actions,Model-selected login,None,Configured observation,None

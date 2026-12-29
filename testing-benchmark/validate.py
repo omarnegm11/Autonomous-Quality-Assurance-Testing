@@ -38,7 +38,7 @@ def main():
     coverage = unique(rows("agent-coverage.csv"), "case_id")
     require(len(sites) == 10, "Expected ten external apps")
     require({r["site_id"] for r in cases.values()} == sites.keys(), "Every site needs a case")
-    require(coverage.keys() == scores.keys() == cases.keys() | {"bundled-control"},
+    require(coverage.keys() == scores.keys() == cases.keys(),
             "Coverage and score rows must match the case index")
     for site in sites.values():
         require(re.fullmatch(r"[0-9a-f]{40}", site["resolved_commit"]), "Missing pinned commit")

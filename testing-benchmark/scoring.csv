@@ -1,5 +1,4 @@
 case_id,priority,expected_verdict,actual_verdict,environment_status,agent_or_component,evidence_path,duration_seconds,model_calls,estimated_cost,rerun_count,improvement
-bundled-control,P0,PASS,,,,,,,,,
 gitea-repo,P1,PASS,,,,,,,,,
 gogs-repo,P1,PASS,,,,,,,,,
 bookstack-book,P2,PASS,,,,,,,,,

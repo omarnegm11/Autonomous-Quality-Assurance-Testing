@@ -15,9 +15,9 @@ from .experiments import GroundTruth, OpaqueId, PublicJob, TrialTruth, load, wri
 from .workflow_contracts import Contract
 
 POLICY = "qa-evaluation-v2"
-TARGETS = {"tasks", "library", "shopping", "booking"}
-FULL_STACK = {"tasks", "booking"}
-COMPARISON = {"tasks-reload-created", "tasks-cross-layer", "library-required-name", "library-session-isolation",
+TARGETS = {"dispatch", "library", "shopping", "booking"}
+FULL_STACK = {"dispatch", "booking"}
+COMPARISON = {"dispatch-reload", "dispatch-cross-layer", "library-required-name", "library-session-isolation",
               "shopping-filtered", "shopping-reload", "booking-delayed-availability", "booking-cross-layer-cleanup"}
 SITE = "https://practicetestautomation.com"
 PUBLIC_CASES = {

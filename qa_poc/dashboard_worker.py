@@ -4,16 +4,14 @@ from pathlib import Path
 import sys
 import threading
 import time
-from .cli import run_one
-from .config import ModelBrowserSettings, Settings
+from .config import ModelBrowserSettings
 from .dashboard_workflows import BrowserLaunch
 
 
 def main():
     payload = json.loads(sys.stdin.readline())
     settings = payload["settings"]
-    is_browser = payload.get("kind") == "browser"
-    cfg = ModelBrowserSettings(**settings) if is_browser else Settings(**settings)
+    cfg = ModelBrowserSettings(**settings)
     control = Path(settings["live_stream_dir"])
     finished = threading.Event()
     def heartbeat():
@@ -24,14 +22,14 @@ def main():
     thread.start()
     status = {"status": "FINISHED"}
     try:
-        if is_browser:
-            from .browser_workflow import run_reviewed_workflow
-            launch = BrowserLaunch.model_validate(payload["launch"])
-            run_reviewed_workflow(cfg, launch.plan, credentials=launch.resolve_credentials(),
-                                  verification=launch.verification, run_id=settings["dashboard_run_id"],
-                                  live_stream_dir=control)
-        else:
-            run_one(cfg, payload["mode"])
+        from .browser_workflow import run_reviewed_workflow
+        launch = BrowserLaunch.model_validate(payload["launch"])
+        from .experiments import FixedAction, selection
+        options = selection(launch.plan, payload.get("mode", "llm"),
+                            [FixedAction.model_validate(a) for a in payload.get("fixed", [])], payload.get("seed", 7))
+        run_reviewed_workflow(cfg, launch.plan, credentials=launch.resolve_credentials(),
+                              verification=launch.verification, run_id=settings["dashboard_run_id"],
+                              live_stream_dir=control, **options)
     except Exception as exc:
         # Errors before the run lifecycle must survive child exit. Messages may
         # contain local settings, so retain only the type and safe OS metadata.

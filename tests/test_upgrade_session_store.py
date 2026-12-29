@@ -8,7 +8,7 @@ from sqlalchemy import create_engine, text
 
 from phase_c_sites import functional_site
 from qa_poc.browser_workflow import run_reviewed_workflow
-from qa_poc.config import Settings
+from qa_poc.config import FixtureSettings
 from qa_poc.deep_contracts import VerificationProfile
 from qa_poc.deep_verification import compile_reviewed_plan
 from qa_poc.experiments import rescore_observations
@@ -48,7 +48,7 @@ def test_offline_scoring_distinguishes_removed_cookie_from_retained_synthetic_re
 
 @pytest.mark.skipif(os.getenv("QA_INTEGRATION") != "1", reason="Requires Chromium and PostgreSQL")
 def test_bounded_row_counts_for_unrelated_predicates(tmp_path, monkeypatch):
-    settings = Settings()
+    settings = FixtureSettings()
     monkeypatch.setenv("QA_VERIFIER_FIXTURE", settings.verifier_database_url.get_secret_value())
     engine = create_engine(settings.test_database_url.get_secret_value(), connect_args={"connect_timeout": 5})
     role = create_engine(settings.verifier_database_url.get_secret_value())

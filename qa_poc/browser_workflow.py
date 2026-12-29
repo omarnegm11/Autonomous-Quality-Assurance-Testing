@@ -388,6 +388,11 @@ def execute_step(browser, plan, step, chooser):
         ready = not step.readiness and observation_ready(step, data)
         repeated = repeated + 1 if signature == previous else 0
         previous = signature
+        # A satisfied reviewed gate plus a stable page permits verification
+        # even when the observed value differs from the expected result.
+        if ready and step.gate and progressed and repeated >= NO_PROGRESS_LIMIT and "check" in step.actions:
+            browser.board.budgets["actions"] += 1
+            return _check_value(browser, step, action_id, ref, data)
         # Once an action has produced the expected evidence, a rejected or
         # stalled follow-up need not prevent deterministic verification.
         if ready and (step.gate is not None and waited or
@@ -420,7 +425,7 @@ def execute_step(browser, plan, step, chooser):
         action, call_id = chooser.choose(browser, role, payload)
         operation = action.action if action else None
         source = ("model" if isinstance(chooser, ModelActions) else
-                  {"browser_fixed": "fixed", "browser_random": "random"}.get(browser.board.mode, "scripted"))
+                  {"browser_fixed": "fixed", "browser_random": "random", "browser_adaptive": "deterministic"}.get(browser.board.mode, "scripted"))
         browser.store.record_decision(SpecialistDecisionTrace(
             role=role, check_id=step.id, action_id=action_id, source=source, allowed_operations=permitted,
             requested_operation=operation, selected_operation=operation if operation in permitted else None,

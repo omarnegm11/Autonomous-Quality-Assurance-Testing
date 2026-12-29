@@ -1,12 +1,12 @@
 case_id,site_id,priority,fixture,request_json,plan_json,credentials_json,verification_json,input_and_setup,live_status
-gitea-repo,gitea,P1,clean,workflows/gitea-repo.request.json,workflows/gitea-repo.plan.json,,verification/gitea-repo.json,,NOT_RUN
-gogs-repo,gogs,P1,clean,workflows/gogs-repo.request.json,workflows/gogs-repo.plan.json,,verification/gogs-repo.json,Use only synthetic repository data.,NOT_RUN
-bookstack-book,bookstack,P2,clean,workflows/bookstack-book.request.json,workflows/bookstack-book.plan.json,credentials/bookstack.json,,Set the test account landing page to the default homepage showing its seeded book.,NOT_RUN
-freshrss-category,freshrss,P2,clean,workflows/freshrss-category.request.json,workflows/freshrss-category.plan.json,credentials/freshrss.json,,,NOT_RUN
-wikijs-page,wikijs,P2,clean,workflows/wikijs-page.request.json,workflows/wikijs-page.plan.json,credentials/wikijs.json,,Set the home page content or navigation to display a QA Wiki Handbook link after login.,NOT_RUN
-linkding-bookmark,linkding,P2,clean,workflows/linkding-bookmark.request.json,workflows/linkding-bookmark.plan.json,credentials/linkding.json,,,NOT_RUN
-todomvc-shell,todomvc,P3,clean,workflows/todomvc-shell.request.json,workflows/todomvc-shell.plan.json,,,The current action interface has no keypress action. This case covers startup and reload.,NOT_RUN
-2048-smoke,2048,P3,clean,workflows/2048-smoke.request.json,workflows/2048-smoke.plan.json,,verification/2048-smoke.json,,NOT_RUN
-2048-label-regression,2048,P3,label variant,workflows/2048-label-regression.request.json,workflows/2048-label-regression.plan.json,,verification/2048-label-regression.json,Serve the local copy described in README.md on port 8921.,NOT_RUN
-reveal-next,reveal,P3,clean,workflows/reveal-next.request.json,workflows/reveal-next.plan.json,,,,NOT_RUN
-bootstrap-heading,bootstrap,P3,clean,workflows/bootstrap-heading.request.json,workflows/bootstrap-heading.plan.json,,,,NOT_RUN
+gitea-repo,gitea,P1,clean,workflows/gitea-repo.request.json,workflows/gitea-repo.plan.json,,verification/gitea-repo.json,,LIVE_ATTEMPTED
+gogs-repo,gogs,P1,clean,workflows/gogs-repo.request.json,workflows/gogs-repo.plan.json,,verification/gogs-repo.json,Use only synthetic repository data.,LIVE_ATTEMPTED
+bookstack-book,bookstack,P2,clean,workflows/bookstack-book.request.json,workflows/bookstack-book.plan.json,credentials/bookstack.json,,Set the test account landing page to the default homepage showing its seeded book.,LIVE_ATTEMPTED
+freshrss-category,freshrss,P2,clean,workflows/freshrss-category.request.json,workflows/freshrss-category.plan.json,credentials/freshrss.json,,,LIVE_ATTEMPTED
+wikijs-page,wikijs,P2,clean,workflows/wikijs-page.request.json,workflows/wikijs-page.plan.json,credentials/wikijs.json,,Set the home page content or navigation to display a QA Wiki Handbook link after login.,LIVE_ATTEMPTED
+linkding-bookmark,linkding,P2,clean,workflows/linkding-bookmark.request.json,workflows/linkding-bookmark.plan.json,credentials/linkding.json,,,LIVE_ATTEMPTED
+todomvc-shell,todomvc,P3,clean,workflows/todomvc-shell.request.json,workflows/todomvc-shell.plan.json,,,The current action interface has no keypress action. This case covers startup and reload.,LIVE_ATTEMPTED
+2048-smoke,2048,P3,clean,workflows/2048-smoke.request.json,workflows/2048-smoke.plan.json,,verification/2048-smoke.json,,LIVE_ATTEMPTED
+2048-label-regression,2048,P3,label variant,workflows/2048-label-regression.request.json,workflows/2048-label-regression.plan.json,,verification/2048-label-regression.json,Serve the local copy described in README.md on port 8921.,LIVE_ATTEMPTED
+reveal-next,reveal,P3,clean,workflows/reveal-next.request.json,workflows/reveal-next.plan.json,,,,LIVE_ATTEMPTED
+bootstrap-heading,bootstrap,P3,clean,workflows/bootstrap-heading.request.json,workflows/bootstrap-heading.plan.json,,,,LIVE_ATTEMPTED

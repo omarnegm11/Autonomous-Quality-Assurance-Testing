@@ -24,8 +24,8 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 from pydantic_core import PydanticCustomError
 
-from .preflight import verify_deployment
-from .config import ModelBrowserSettings, Settings, model_api_key
+from .config import ModelBrowserSettings, model_api_key
+from .experiments import FixedAction, selection
 from .dashboard_workflows import BrowserLaunch, SessionReferences, resolve_session_accounts
 from .deep_contracts import VerificationProfile
 from .deep_verification import authentication_prerequisites, compile_reviewed_plan
@@ -33,8 +33,7 @@ from .workflow_contracts import ReviewedWorkflow, WorkflowRequest
 from .storage import EVIDENCE_DIRECTORIES
 
 ASSETS = Path(__file__).with_name("dashboard_assets")
-SECRETS = ("test_database_url", "verifier_database_url", "agent_state_database_url",
-           "test_user_a_password", "test_user_b_password", "llm_api_key", "api_auth_value")
+SECRETS = ("llm_api_key",)
 ROLES = ("ui_explorer", "api_explorer", "auth_db_explorer", "diagnosis")
 
 
@@ -70,26 +69,16 @@ def protect(data: bytes, decrypt=False) -> bytes:
 
 class Project(BaseModel):
     model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
-    kind: Literal["task", "browser"] = "task"
+    kind: Literal["browser"] = "browser"
+    mode: Literal["llm", "adaptive", "random", "fixed"] = "llm"
+    fixed: list[FixedAction] = Field(default_factory=list, max_length=60)
+    seed: int = 7
     browser_request: WorkflowRequest | None = None
     browser_plan: ReviewedWorkflow | None = None
     browser_credentials: dict[str, SessionReferences] = Field(default_factory=dict)
     browser_verification: VerificationProfile | None = None
-    name: str = Field(default="Task application", min_length=1, max_length=100)
-    app_url: str = "http://127.0.0.1:8000"
-    app_source: str = ".local/builds/clean"
-    repository_url: str = ""
-    source_version: str = ""
-    api_url: str = "http://127.0.0.1:8000"
-    api_spec_url: str = "http://127.0.0.1:8000/openapi.json"
-    api_auth_header: str = "Authorization"
-    owner_username: str = "user_a"
-    owner_role: str = "Task owner"
-    other_username: str = "user_b"
-    other_role: str = "Other authenticated user"
-    requirements: str = Field(default="Saved tasks persist after reload. Only the owner may view, edit, or delete a task. Logout revokes the session.", max_length=12000)
-    mode: str = "llm"
-    workflow: str = "task_lifecycle"
+    name: str = Field(default="Website", min_length=1, max_length=100)
+    app_url: str
     max_actions: int = Field(default=60, ge=1, le=500)
     max_seconds: int = Field(default=600, ge=10, le=7200)
     max_model_tokens: int = Field(default=60000, ge=1000, le=1000000)
@@ -100,7 +89,7 @@ class Project(BaseModel):
     llm_reasoning_effort: str = "none"
     secret_updates: dict[str, str] = Field(default_factory=dict, exclude=True)
 
-    @field_validator("app_url", "api_url", "api_spec_url", "llm_base_url", "repository_url")
+    @field_validator("app_url", "llm_base_url")
     @classmethod
     def valid_url(cls, value):
         if not value:
@@ -116,8 +105,6 @@ class Project(BaseModel):
 
     @model_validator(mode="after")
     def match_browser_request(self):
-        if self.kind != "browser":
-            return self
         if self.browser_request is None or str(httpx.URL(self.app_url)).rstrip("/") != str(self.browser_request.target.url).rstrip("/"):
             raise ValueError("Set the reviewed browser request to the project target URL")
         if self.browser_plan is not None and self.browser_plan.request != self.browser_request:
@@ -128,6 +115,7 @@ class Project(BaseModel):
             except ValueError:
                 raise PydanticCustomError("invalid_requirement_coverage",
                                           "The requirement coverage references invalid checks or dependencies.") from None
+            selection(self.browser_plan, self.mode, self.fixed, self.seed)
         return self
 
 
@@ -144,12 +132,7 @@ def read_json(path, fallback=None):
 
 
 def effective_dashboard_settings():
-    try:
-        return Settings()
-    except ValidationError as error:
-        if not all(item["type"] == "missing" for item in error.errors(include_input=False)):
-            raise
-        return ModelBrowserSettings()
+    return ModelBrowserSettings()
 
 
 def _settings_payload(cfg):
@@ -171,6 +154,9 @@ class Dashboard:
         self.projects = {}
         if self.projects_file.exists():
             self.projects = json.loads(protect(self.projects_file.read_bytes(), decrypt=True))
+            self.projects = {key: {"config": {k:v for k,v in entry["config"].items() if k in Project.model_fields},
+                                   "secrets": {k:v for k,v in entry["secrets"].items() if k in SECRETS}}
+                             for key,entry in self.projects.items() if entry["config"].get("kind") == "browser"}
         for path in sorted(self.root.glob("run_*/worker.json"), key=lambda p: p.stat().st_mtime, reverse=True):
             worker = read_json(path, {})
             if worker.get("status") == "RUNNING" and time.time() - worker.get("heartbeat", 0) < 10:
@@ -178,16 +164,9 @@ class Dashboard:
                 break
 
     def defaults(self):
-        cfg = self.cfg
-        if not isinstance(cfg, Settings):
-            return Project(llm_provider=cfg.llm_provider, llm_model=cfg.llm_model).model_dump()
-        return Project(app_url=cfg.app_url, app_source=str(cfg.app_source),
-                       api_url=cfg.api_url or cfg.app_url,
-                       api_spec_url=cfg.api_spec_url or (cfg.api_url or cfg.app_url) + "/openapi.json",
-                       llm_provider=cfg.llm_provider, llm_model=cfg.llm_model,
-                       llm_base_url=cfg.llm_base_url, llm_reasoning_effort=cfg.llm_reasoning_effort,
-                       max_actions=cfg.max_actions, max_seconds=cfg.max_seconds,
-                       max_model_tokens=cfg.max_model_tokens, workflow=cfg.workflow).model_dump()
+        return {"kind": "browser", "mode": "llm", "seed": 7, "name": "", "app_url": "",
+                **{k: getattr(self.cfg, k) for k in ("llm_provider", "llm_model", "llm_base_url",
+                    "llm_reasoning_effort", "max_actions", "max_seconds", "max_model_tokens", "browser_headless")}}
 
     def public_project(self, project_id):
         stored = self.projects[project_id]
@@ -224,37 +203,6 @@ class Dashboard:
         self.projects = updated
         return self.public_project(project_id)
 
-    def settings_for(self, project_id):
-        if not isinstance(self.cfg, Settings):
-            raise ValueError("Configure the local task databases and accounts to use task projects")
-        stored = self.projects[project_id]
-        project = Project(**stored["config"])
-        if project.workflow not in ("task_lifecycle", "authentication") or project.mode not in ("llm", "baseline", "random"):
-            raise ValueError("Choose a supported workflow and execution mode")
-        if project.workflow == "authentication" and project.mode == "random":
-            raise ValueError("Authentication supports autonomous agents or the fixed verification suite")
-        if (project.owner_username, project.other_username) != ("user_a", "user_b"):
-            raise ValueError("Task lifecycle requires the user_a and user_b test identities")
-        for value in (project.app_url, project.api_url, project.api_spec_url):
-            url = httpx.URL(value)
-            if url.scheme not in ("http", "https") or not url.host or url.username or url.password:
-                raise ValueError("Enter HTTP(S) URLs without embedded credentials")
-        if not re.fullmatch(r"[A-Za-z0-9-]+", project.api_auth_header) or project.api_auth_header.lower() in ("host", "cookie", "content-length", "x-qa-run"):
-            raise ValueError("Choose an API authentication header such as Authorization or X-API-Key")
-        fields = {key: value for key, value in project.model_dump().items() if key in Settings.model_fields}
-        fields.update(stored["secrets"])
-        fields["requirements"] += f"\nAccount roles: user_a = {project.owner_role}; user_b = {project.other_role}."
-        values = {key: (value.get_secret_value() if hasattr(value, "get_secret_value") else value)
-                  for key, value in self.cfg.__dict__.items()}
-        return project, Settings(**{**values, **fields})
-
-    def preflight(self, project_id):
-        project, cfg = self.settings_for(project_id)
-        if project.mode == "llm" and not model_api_key(cfg):
-            raise ValueError("Add a model API key in Credentials before starting agents")
-        verify_deployment(cfg, project.source_version)
-        return cfg
-
     def browser_settings_for(self, project_id):
         stored = self.projects[project_id]
         project = Project(**stored["config"])
@@ -263,7 +211,7 @@ class Dashboard:
         if key:
             fields["llm_api_key"] = key
         cfg = ModelBrowserSettings(**{**_settings_payload(self.cfg), **fields})
-        if not model_api_key(cfg):
+        if project.mode == "llm" and not model_api_key(cfg):
             raise ValueError("Add a model API key in Model & credentials")
         return project, cfg
 
@@ -289,20 +237,14 @@ class Dashboard:
         with self.lock:
             if self.running():
                 raise ValueError("A run is already active. Stop it before starting another")
-            if self.projects[project_id]["config"].get("kind") == "browser":
-                if not approved or not secrets.compare_digest(self.review_token(project_id), review_token):
-                    raise ValueError("Review and approve the current saved browser project before starting")
-                project, cfg = self.browser_settings_for(project_id)
-                launch = self.reviewed_launch(project, approved)
-                return self.launch_worker(cfg, {"kind": "browser", "launch": launch.model_dump(mode="json")},
-                    {"project_id": project_id, "project_name": project.name,
-                     "app_url": str(launch.plan.request.target.url), "workflow": "reviewed_browser"})
-            cfg = self.preflight(project_id)
-            return self.launch_worker(
-                cfg, {"kind": "task", "mode": self.projects[project_id]["config"]["mode"]},
-                {"project_id": project_id, "project_name": self.projects[project_id]["config"]["name"],
-                 "app_url": cfg.app_url, "workflow": cfg.workflow},
-            )
+            if not approved or not secrets.compare_digest(self.review_token(project_id), review_token):
+                raise ValueError("Review and approve the current saved browser project before starting")
+            project, cfg = self.browser_settings_for(project_id)
+            launch = self.reviewed_launch(project, approved)
+            return self.launch_worker(cfg, {"kind": "browser", "launch": launch.model_dump(mode="json"),
+                "mode": project.mode, "seed": project.seed, "fixed": [a.model_dump() for a in project.fixed]},
+                {"project_id": project_id, "project_name": project.name,
+                 "app_url": str(launch.plan.request.target.url), "workflow": "reviewed_browser"})
 
     def start_browser(self, launch):
         with self.lock:
@@ -467,28 +409,25 @@ def create_app(cfg=None, root=None):
         if project_id not in state.projects:
             raise HTTPException(404, "Project not found")
         try:
-            if state.projects[project_id]["config"].get("kind") == "browser":
-                project, _ = state.browser_settings_for(project_id)
-                warnings = []
-                if project.browser_plan:
-                    launch = state.reviewed_launch(project, approved=True)
-                    profile = launch.verification
-                    if launch.plan.requirements is None:
-                        warnings.append("The reviewed plan has no requirement mapping.")
-                    if profile is not None:
-                        checks = compile_reviewed_plan(launch.plan, profile)
-                        missing = [rule for rule, login in authentication_prerequisites(launch.plan, checks, profile).items()
-                                   if not login]
-                        if missing:
-                            warnings.append("Authenticated API checks need a dependency on sign-in in the same session: "
-                                            + ", ".join(missing))
-                else:
-                    resolve_session_accounts(project.browser_credentials)
-                    warnings.append("Draft or import a plan before approval.")
-                return {"status": "READY", "message": "Project configuration and available credential references checked",
-                        "warnings": warnings}
-            state.preflight(project_id)
-            return {"status": "READY", "message": "Website, API, source version and database connections verified"}
+            project, _ = state.browser_settings_for(project_id)
+            warnings = []
+            if project.browser_plan:
+                launch = state.reviewed_launch(project, approved=True)
+                profile = launch.verification
+                if launch.plan.requirements is None:
+                    warnings.append("The reviewed plan has no requirement mapping.")
+                if profile is not None:
+                    checks = compile_reviewed_plan(launch.plan, profile)
+                    missing = [rule for rule, login in authentication_prerequisites(launch.plan, checks, profile).items()
+                               if not login]
+                    if missing:
+                        warnings.append("Authenticated API checks need a dependency on sign-in in the same session: "
+                                        + ", ".join(missing))
+            else:
+                resolve_session_accounts(project.browser_credentials)
+                warnings.append("Draft or import a plan before approval.")
+            return {"status": "READY", "message": "Project configuration and available credential references checked",
+                    "warnings": warnings}
         except Exception as exc:
             message = str(exc) if isinstance(exc, ValueError) else "Connection verification failed. Check the target services and credentials."
             raise HTTPException(400, message) from None
@@ -557,7 +496,7 @@ def create_app(cfg=None, root=None):
             control = read_json(state.root / run_id / "control.json", {})
             board = read_json(folder / "shared_state.json", {})
             result.append({"run_id": run_id, "project_name": control.get("project_name", "QA run"),
-                "mode": report.get("execution_mode", board.get("mode", "llm")),
+                "mode": report.get("execution_mode", board.get("mode", "browser_llm")),
                 "report_available": bool(report), "started_at": board.get("started_at", ""),
                 "active": run_id == state.current_id and state.running(),
                 "counts": {outcome: sum(c["outcome"] == outcome for c in report.get("assertions", []))

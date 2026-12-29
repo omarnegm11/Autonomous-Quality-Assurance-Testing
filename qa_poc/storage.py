@@ -3,7 +3,6 @@ import re
 import time
 from uuid import uuid4
 from pathlib import Path
-from sqlalchemy import Column, MetaData, String, Table, Text, create_engine
 from .contracts import SpecialistDecisionTrace
 from .schemas import Blackboard, now
 
@@ -68,42 +67,3 @@ class FileStore:
                     time.sleep(0.01 * (2 ** attempt))
         finally:
             temporary.unlink(missing_ok=True)
-
-
-class Store(FileStore):
-    """File artifacts with an independent PostgreSQL snapshot mirror."""
-
-    def __init__(self, settings, board: Blackboard, *, initialize=True):
-        super().__init__(settings.runs_dir, board, secret_values=tuple(v.get_secret_value() for v in (
-            settings.test_user_a_password, settings.test_user_b_password, settings.llm_api_key,
-            settings.api_auth_value, settings.groq_api_key)))
-        self.database_url = settings.agent_state_database_url
-        self.engine = None
-        if initialize:
-            self.connect()
-
-    def connect(self):
-        engine = create_engine(self.database_url.get_secret_value(), connect_args={"connect_timeout": 5})
-        metadata = MetaData()
-        self.table = Table("qa_runs", metadata, Column("run_id", String, primary_key=True),
-                           Column("snapshot", Text, nullable=False))
-        try:
-            metadata.create_all(engine)
-            with engine.begin() as conn:
-                conn.execute(self.table.insert().values(run_id=self.board.run_id, snapshot="{}"))
-        except BaseException:
-            engine.dispose()
-            raise
-        self.engine = engine
-
-    def close(self):
-        if self.engine is not None:
-            self.engine.dispose()
-
-    def save(self):
-        super().save()
-        if self.engine is not None:
-            data = redact(self.board.model_dump(mode="json"), self.secret_values)
-            with self.engine.begin() as conn:
-                conn.execute(self.table.update().where(self.table.c.run_id == self.board.run_id)
-                             .values(snapshot=json.dumps(data)))

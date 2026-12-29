@@ -6,11 +6,11 @@ From the repository folder:
 .\.venv\Scripts\python -m qa_poc.cli dashboard
 ```
 
-Open **http://127.0.0.1:8080**. Use `--port 8081` to select another port. Start local test applications separately. The bundled task deployment also requires PostgreSQL.
+Open **http://127.0.0.1:8080**. Use `--port 8081` to select another port. Start local test applications separately.
 
 ## Start a project
 
-In **Project settings**, select **Generic website** for a browser workflow or **Bundled task application** for the prepared test deployment. Use **Save and start** to save new or edited settings and launch the run. You can also select **Save project** on its own and start later. If you select **Start run** in the workspace with unsaved settings, the dashboard opens Project settings.
+In **Project settings**, select the website execution strategy. Fixed regression requires a reviewed action list. Random and local adaptive execution can use imported plans without a model key. Use **Save and start** to save new or edited settings and launch the run. You can also select **Save project** on its own and start later. If you select **Start run** in the workspace with unsaved settings, the dashboard opens Project settings.
 
 For a generic website, enter its URL, objective, expected outcomes, and any optional test data. Draft a plan or paste a reviewed one, then check **I reviewed this plan and connection settings**. Editing the settings clears the approval, so check it again before starting. For workflows that sign in, add the test account's environment variable names under **Test data and connections**. The dashboard can read account aliases from its environment or from the repository's ignored `.env` file.
 
@@ -59,18 +59,6 @@ Open **Show Report** after a run to see execution status separately from objecti
 
 In **Additional verification settings**, set `"replay_failures": true` to enable bounded replay. Set `"prioritize_replay": true` as well to let the live diagnosis specialist choose which eligible failure to revisit first. Selection receives reviewed check IDs, layer names, and the presence of a reviewed hint. One eligible replay runs directly. Authenticated and submission-dependent browser replay remain outside the supported scope. The model only prioritizes evidence collection. The runner determines reproduction and verifies source hints independently of the model selection.
 
-## Configure the bundled task application
-
-1. Choose **Project settings** and enter the website URL, matching prepared source folder, optional repository reference, and expected deployment version or commit.
-2. Configure the two test identities and roles, API base URL and OpenAPI specification, optional API authentication header, separate application and shared-state databases, and read-only verifier connection.
-3. Enter requirements and choose **Task lifecycle & access control** or **Authentication & sessions**. Choose **Autonomous agents** for real model-selected actions. The fixed and random modes are explicitly labelled baselines.
-4. Choose the installed model provider (Groq or OpenAI), model ID, optional endpoint/reasoning setting, and credentials. Blank credential inputs retain saved values or inherit the local `.env` configuration. No LangChain key is required.
-5. Set action, time, and token limits. Keep the desktop browser hidden to watch it within the dashboard, or turn that option off to also open desktop windows.
-6. **Save project**, then **Verify connections**. Source digest/deployment version, API contract, logical database separation, and read-only verifier settings are checked before execution.
-7. Select **Run workspace**, then **Start run**. Only one dashboard-controlled run executes at a time.
-
-The bundled task runner uses its prepared source manifest, UI selectors, task API, database tables and `user_a`/`user_b` identities. Account roles provide project context. Repository URLs are saved references and source evidence comes from the verified local folder. The selected workflow's checks determine reported coverage. Random exploration is supported for the full task workflow only.
-
 ## Live activity and reports
 
 Agent cards and activity use the actual runner's saved state and tool/provider events, delivered through a session-protected server-sent event feed. The expandable browser uses Chromium `Page.startScreencast` from the active isolated test page. It shows real DOM changes, mouse movements, typing, and scrolling; it is not an iframe of a separate browser session. Credentials remain masked by password inputs. Frames pause while the browser is idle and the final captured frame remains available after a run.
@@ -101,7 +89,5 @@ Saved project configurations and credential overrides are encrypted together in 
 ```powershell
 .\.venv\Scripts\python -m pytest -q
 $env:QA_INTEGRATION = '1'
-.\.venv\Scripts\python -m pytest -q tests/test_integration.py
+.\.venv\Scripts\python -m pytest -q tests/test_dashboard_browser.py
 ```
-
-Dashboard unit checks cover encrypted secret preservation, session/origin guards, validation error redaction, evidence traversal protection, version mismatch rejection, cancellation, and authentication scheduling. Real end-to-end dashboard verification uses the actual PostgreSQL test application, Chromium frames, baseline assertions, cleanup, and configured Groq provider; these runs are kept distinct from unit-test doubles.

@@ -19,7 +19,7 @@ class Capability(str, Enum):
 
 class TargetProfile(Contract):
     url: AnyHttpUrl
-    adapter: Literal["browser", "task"] = "browser"
+    adapter: Literal["browser"] = "browser"
 
     @field_validator("url")
     @classmethod

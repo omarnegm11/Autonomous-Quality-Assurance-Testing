@@ -1,0 +1,136 @@
+{
+  "reveal-next": {
+    "next_slide": [
+      [
+        "click",
+        "next slide"
+      ],
+      [
+        "wait"
+      ]
+    ]
+  },
+  "linkding-bookmark": {
+    "login": [
+      [
+        "fill",
+        "Username",
+        "username"
+      ],
+      [
+        "fill",
+        "Password",
+        "password"
+      ],
+      [
+        "submit",
+        "Login"
+      ],
+      [
+        "wait"
+      ]
+    ],
+    "bookmark": [
+      [
+        "click",
+        "qa-fixture"
+      ],
+      [
+        "wait"
+      ]
+    ]
+  },
+  "freshrss-category": {
+    "login": [
+      [
+        "fill",
+        "Username",
+        "username"
+      ],
+      [
+        "fill",
+        "Password",
+        "password"
+      ],
+      [
+        "submit",
+        "Login"
+      ],
+      [
+        "wait"
+      ]
+    ],
+    "category": [
+      [
+        "click",
+        "QA Feed Category"
+      ],
+      [
+        "reload"
+      ],
+      [
+        "wait"
+      ]
+    ]
+  },
+  "bookstack-book": {
+    "login": [
+      [
+        "fill",
+        "Email",
+        "username"
+      ],
+      [
+        "fill",
+        "Password",
+        "password"
+      ],
+      [
+        "submit",
+        "Log In"
+      ],
+      [
+        "wait"
+      ]
+    ],
+    "book_page": [
+      [
+        "click",
+        "QA Handbook"
+      ],
+      [
+        "wait"
+      ]
+    ]
+  },
+  "wikijs-page": {
+    "login": [
+      [
+        "fill",
+        "fields.email",
+        "username"
+      ],
+      [
+        "fill",
+        "fields.password",
+        "password"
+      ],
+      [
+        "submit",
+        "actions.login"
+      ],
+      [
+        "wait"
+      ]
+    ],
+    "page": [
+      [
+        "click",
+        "QA Wiki Handbook"
+      ],
+      [
+        "wait"
+      ]
+    ]
+  }
+}
