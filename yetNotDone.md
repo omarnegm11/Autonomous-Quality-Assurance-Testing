@@ -1,0 +1,70 @@
+# Outstanding problems and university requirements
+
+**Submission status — incomplete.** Fixed regression verified 10 of 20 clean workflows. Groq verified 8 of 20 and produced conclusive results for 10 fewer assertions. Both detected the same seeded fault twice. Neither automatically located the cause.
+
+The university rubric asks for a fair comparison. It sets no minimum win rate against fixed tests. The most important gaps are unreliable workflow verification, limited fault diversity, missing automatic localization and insufficient evidence of learning.
+
+## Evidence and scope
+
+The 29 December 2026 UTC experiment used the ten local deployments in the [website catalog](testing-benchmark/websites.csv). The tested working tree included local changes beyond commit `4d75e5c`. That commit alone cannot reproduce these results.
+
+- **66 primary trials** covered 10 clean cases and one changed 2048 build, with three strategies and two repetitions per case. All attempts count, including failures. No best-run filtering was used.
+- Each trial had a fresh Chromium context and ceilings of 24 action units, 120 seconds and 20,000 model tokens. Random seeds were 11 and 12. Groq used `openai/gpt-oss-120b` with low reasoning effort.
+- The 17 diagnostic trials and separate independent browser checks are excluded from the main comparison. Persistent services were shared. Full database and session snapshot restoration was not verified.
+- The experiment outputs are `ten-site-trials.csv`, `ten-site-summary.csv`, `ten-site-evidence.zip` and `ten-site-review.md`. They are separate from this issue list. The archive maps trial IDs to evidence under `runs/<run_id>.json`.
+
+| Measure | Fixed | Random | Groq |
+|---|---:|---:|---:|
+| Clean trials passing assertions | 10/20 | 10/20 | 10/20 |
+| Clean workflows passing with required actions recorded | 10/20 | 8/20 | 8/20 |
+| Sites verified in both clean repetitions | 5/10 | 4/10 | 3/10 |
+| Conclusive assertions | 34/44 | 33/44 | 24/44 |
+| Seeded fault reproduced | 2/2 | 2/2 | 2/2 |
+| Seeded fault correctly localized by the system | 0/2 | 0/2 | 0/2 |
+| Confirmed replays / candidate reports | 2/11 | 2/11 | 2/3 |
+| Confirmed replays / attempted replays | 2/2 | 2/2 | 2/2 |
+| Candidate reports per designated clean run | 0.45 | 0.45 | 0.05 |
+| Mean distinct observed states per run | 1.27 | 1.50 | 1.27 |
+| Browser actions per confirmed occurrence | 30.5 | 43 | 20 |
+| Mean seconds per attempt | 17.1 | 16.5 | 19.3 |
+| Attempts stopped by provider limits | 0/22 | 0/22 | 7/22 |
+
+A state is a distinct combination of URL path, title and visible text within a run. The action ratio divides all browser actions by two confirmations of one fault. Clean-build candidates count as false reports for scoring. Seven Groq trials stopped early, including three without a model decision. Fewer reports and actions alone do not establish better precision or efficiency.
+
+## Observed problems to fix
+
+| Problem | Evidence | Acceptance check |
+|---|---|---|
+| A required action can be skipped | Random and Groq passed TodoMVC text checks without reloading. A later linkding trial passed without a tag click. | Require successful action evidence in the correct step and session before crediting the workflow. Add tests that deliberately skip each action. |
+| Login and navigation are unreliable | None of the three strategies completed BookStack, FreshRSS, Wiki.js or linkding in the primary trials. Independent browser checks reached all four targets. Duplicate labels, incomplete navigation and uncertain submissions affected the runner. | Match controls by role, form and current state. Verify signed-in state and destination after each transition. Reconcile uncertain submissions before retrying. |
+| Background requests can block a workflow | Wiki.js showed a network error when the runner blocked background POST requests. | Identify the exact required reads and test a narrowly reviewed permission for them. Keep unapproved operations blocked. |
+| Early observations can produce false reports | Some reveal.js runs checked an empty slide. A nonempty-text gate produced six inconclusive follow-ups. | Wait for a stable slide and enabled navigation control within budget. Record an unmet readiness condition separately from an incorrect heading. |
+| Provider limits distort comparison | Groq stopped in 7 of 22 attempts. | Record provider errors separately, bound retry time, reserve sufficient capacity and repeat the full matched comparison. Preserve original failures. |
+| Reproduction is stronger than localization | All six changed-build trials reproduced the 2048 label mismatch. An independent clean/changed/clean check traced it to `index.html` line 31. No strategy proposed that location. | Verify the deployed revision, inspect matching source read-only and run a targeted test that would disprove the proposed cause. Score automatic attribution separately from evaluator findings. |
+
+## University requirements still open
+
+Partial means some evidence exists, but the full requirement has not been demonstrated. Items below describe the remaining evidence or implementation work.
+
+- [ ] **Core accuracy — partial.** Add distinct labeled faults across applications and matching clean builds. Include UI, API, persistence and authorization faults. Report per-build recall, correct localization, replay confirmation, false reports, verified workflow coverage and uncertainty. One changed label cannot establish general accuracy.
+- [ ] **Decision strategy — partial.** Trace each expected result to a requirement, invariant or reference outcome. Record eligible actions, ranking reasons, preconditions and rejected alternatives. Demonstrate how the system distinguishes permitted behavior, incomplete execution and a defect. State when evidence is insufficient for a diagnosis.
+- [ ] **Dynamic adjustments — partial.** The earlier dispatch fixture reproduced a successful-looking save followed by a missing record. Demonstrate the same behavior on an authorized generic application. Show which post-reload observation changes the next action, reconcile the same ID across UI, API and database, and count independent confirmations after a fresh reset.
+- [ ] **Continuous improvement — insufficient evidence.** Compare history enabled and disabled on identical builds with prompts and ranking held constant. Change prompts and ranking separately. Compare every metric to a dated matched prior result with units, sample size and change. The two repetitions did not isolate learning. Groq verified 6/11 then 4/11 expected outcomes including the seeded build.
+- [ ] **User interaction — partial.** Demonstrate build, rules and authorized account entry. Inspect a developer report containing reproducible steps, expected and observed results, evidence, revision, likely location, confidence and alternative explanations.
+- [ ] **Integration and agent communication — partial.** Gitea and Gogs compared repository descriptions across the UI, API and read-only PostgreSQL. Trace a newly created record ID through shared state, show action reservation and release, and demonstrate reset, independent replay, deployed-source verification and targeted confirmation. Distinguish configured checks from model-selected actions.
+- [ ] **Scalability — partial.** Earlier TodoMVC tests covered 1/1 then 2/2 workflows on one pinned revision. Record the exact changes to checks, state and reporting, version the workflow sets and rerun existing workflows alongside the extension under matched settings.
+- [ ] **Robustness and invalid input — partial.** Exercise expired sessions, nondeterminism, conflicting findings, source mismatch and interruption during a write. Verify allowlisted cleanup against an unrelated record. Report inconsistent replays and incorrect attributions by build. All six seeded replays agreed, but no automatic locations were proposed, so attribution accuracy remains untested.
+
+### Deferred university deliverables
+
+These were previously deferred and have not been assessed as complete.
+
+- [ ] **Presentation.** Each contributor should explain their work, demonstrate an independent replay, explain what would rule out the proposed cause and answer questions using the complete trial table.
+- [ ] **Documentation.** Record design, setup, limitations, individual contributions, exact runner and target revisions, expected outcomes, replay logs and confirmed locations. Publish a reproducible results table with sources, all trials, failures, baseline changes and an explicit best-trial selection rule.
+
+## Suggested order
+
+1. Enforce action evidence and repair the four login workflows and slide readiness checks.
+2. Verify reset and cleanup, then add labeled faults with independently known source locations.
+3. Run the matched strategy and learning comparisons with stable provider capacity.
+4. Reconcile all reports against the labels and complete the deferred submission material.
