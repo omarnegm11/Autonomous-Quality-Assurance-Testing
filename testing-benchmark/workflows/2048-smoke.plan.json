@@ -27,7 +27,6 @@
       "needs_login": false,
       "actions": [
         "navigate",
-        "wait",
         "check"
       ],
       "depends_on": [],
@@ -35,7 +34,9 @@
         "field": "title",
         "match": "equals",
         "value": "2048"
-      }
+      },
+      "text_region": ".restart-button",
+      "match": "equals"
     }
   ]
 }

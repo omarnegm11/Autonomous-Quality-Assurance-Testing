@@ -55,6 +55,8 @@ def observation_ready(step, data):
 
 
 def browser_value(step, data):
+    if step.text_region and data.get("text_region_state") != "complete":
+        raise EvidenceUnavailable("The reviewed text region is missing or ambiguous")
     if step.field == "visible_control":
         if not isinstance(data.get("controls"), list):
             raise EvidenceUnavailable("A control observation is required")

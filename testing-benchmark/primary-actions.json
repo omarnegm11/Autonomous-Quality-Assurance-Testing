@@ -4,9 +4,6 @@
       [
         "click",
         "next slide"
-      ],
-      [
-        "wait"
       ]
     ]
   },
@@ -25,18 +22,12 @@
       [
         "submit",
         "Login"
-      ],
-      [
-        "wait"
       ]
     ],
     "bookmark": [
       [
         "click",
         "qa-fixture"
-      ],
-      [
-        "wait"
       ]
     ]
   },
@@ -55,9 +46,6 @@
       [
         "submit",
         "Login"
-      ],
-      [
-        "wait"
       ]
     ],
     "category": [
@@ -67,9 +55,6 @@
       ],
       [
         "reload"
-      ],
-      [
-        "wait"
       ]
     ]
   },
@@ -88,9 +73,6 @@
       [
         "submit",
         "Log In"
-      ],
-      [
-        "wait"
       ]
     ],
     "book_page": [
@@ -99,7 +81,8 @@
         "QA Handbook"
       ],
       [
-        "wait"
+        "click",
+        "QA onboarding checklist"
       ]
     ]
   },
@@ -118,18 +101,12 @@
       [
         "submit",
         "actions.login"
-      ],
-      [
-        "wait"
       ]
     ],
     "page": [
       [
         "click",
         "QA Wiki Handbook"
-      ],
-      [
-        "wait"
       ]
     ]
   }

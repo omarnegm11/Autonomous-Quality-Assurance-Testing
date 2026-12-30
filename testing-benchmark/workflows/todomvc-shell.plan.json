@@ -42,12 +42,25 @@
       "needs_login": false,
       "actions": [
         "reload",
-        "wait",
         "check"
       ],
       "depends_on": [
         "shell"
-      ]
+      ],
+      "readiness": {
+        "conditions": [
+          {
+            "kind": "loading_complete"
+          },
+          {
+            "kind": "stable_result",
+            "field": "visible_text",
+            "quiet_ms": 450
+          }
+        ],
+        "timeout_ms": 5000,
+        "after_action": "reload"
+      }
     }
   ]
 }

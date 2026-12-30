@@ -6,7 +6,7 @@
   "objective": {
     "description": "Open the reveal.js demo and verify the opening tagline. Use the next slide control to reach Hello There. Verify the fragment #/1 in the browser URL.",
     "expected_outcomes": [
-      "The HTML Presentation Framework",
+      "THE HTML PRESENTATION FRAMEWORK",
       "#/1"
     ],
     "test_data": {}

@@ -32,6 +32,16 @@ Run schema and cross-reference validation from the project root.
 python -m testing-benchmark.validate
 ```
 
+Run the same cases with the fixed script, seeded random chooser, and Groq. The runner writes individual trial records, a CSV comparison and the evidence for every browser run.
+
+```powershell
+python -m scripts.live_ten runs/ten-site gitea gogs bookstack freshrss wikijs linkding todomvc 2048 reveal bootstrap --controls testing-benchmark/primary-actions.json --approve
+```
+
+The default repeats each case twice with random seeds 11 and 12. Each trial uses a fresh Chromium context with a 24-action, 120-second, and 20,000-model-token ceiling. The default benchmark model is `openai/gpt-oss-120b` at low reasoning effort. A configured `LLM_MODEL` or `LLM_REASONING_EFFORT` overrides the benchmark default. Use a new output directory when changing the model or trial settings. Preserve setup and provider failures in the comparison, and include the successful and unsuccessful attempts in the trial table.
+
+Use separate output directories for `--history on --modes llm` and `--history off --modes llm`. Both settings use the specialist layout and the same prompt, action contract and budgets. The treatment exposes recent successful model selections within the current run.
+
 Use this example for the first deep case. The prewritten plan is ready for review. The optional drafting command generates a new plan and uses the model.
 
 ```powershell
@@ -53,7 +63,7 @@ Use separate disposable PostgreSQL databases. For Gitea, use the PostgreSQL Comp
 
 Create a dedicated verifier login with read access limited to the needed table or columns. Set the verifier role's default transactions to read-only. In PostgreSQL use the role setting default_transaction_read_only=on. Set each database URL environment variable to a SQLAlchemy PostgreSQL connection string using the driver installed by the project, such as postgresql+psycopg://. Keep the database ports local. The app and the verifier use separate accounts.
 
-The credentialed cases approve the login submission only. Use the local authentication form and its stable English labels. If an instance selects a different landing page, edit the proposed login assertion to match a known signed-in marker visible on that page and update the request alongside it. Some versions or configurations may send additional POST requests for reads, which the generic runner can block. Record those as runner or setup blockers.
+The credentialed cases approve the login submission only. The plan checks the reviewed inputs, submit control and signed-in state before later navigation. The FreshRSS fixture uses category query `get=c_2`. If a newly seeded database assigns another category ID, review the actual link and update the readiness condition before starting the matrix. Wiki.js permits the pinned Apollo authentication-strategy, localization, and comments reads with their reviewed variables at the same-origin `/graphql` endpoint. The allowlist does not grant permission for arbitrary background POSTs or mixed batches.
 
 ### Static sites
 
@@ -64,6 +74,8 @@ python -m http.server 8918 --bind 127.0.0.1
 ```
 
 For the paired 2048 regression, use a second copy of the pinned 2048 checkout. In its index.html, replace only the visible New Game link text with Restart Game. Serve that copy on 8921. Both case plans assert the original New Game text. Run both with their corresponding verification profile if you want replay evidence. The clean case should pass. The label change should produce a failure supported by the captured page. This fixture measures recognition of a known UI regression.
+
+To include a reviewed source location, pass `--source-profiles` with a JSON object keyed by case ID. Each value supplies the local source root, a same-origin version path, the SHA-256 of the local source manifest, and a map from rule IDs to reviewed source hints. Use the same source-binding procedure for clean and changed builds. Keep evaluator fault labels and independent confirmation outside the runner inputs.
 
 ## Use the results to decide what to improve
 

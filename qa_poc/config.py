@@ -22,6 +22,7 @@ class ModelBrowserSettings(BrowserSettings):
     llm_reasoning_effort: str = ""
     llm_rate_limit_retries: int = Field(default=3, ge=0, le=10)
     llm_max_retry_wait_seconds: int = Field(default=60, ge=1, le=600)
+    llm_history_enabled: bool = True
     max_actions: int = Field(default=60, ge=1)
     max_model_tokens: int = Field(default=30000, ge=1)
     stop_file: Path | None = None

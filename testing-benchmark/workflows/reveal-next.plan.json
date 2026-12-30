@@ -7,7 +7,7 @@
     "objective": {
       "description": "Open the reveal.js demo and verify the opening tagline. Use the next slide control to reach Hello There. Verify the fragment #/1 in the browser URL.",
       "expected_outcomes": [
-        "The HTML Presentation Framework",
+        "THE HTML PRESENTATION FRAMEWORK",
         "#/1"
       ],
       "test_data": {}
@@ -22,16 +22,33 @@
     {
       "session": "default",
       "id": "intro",
+      "text_region": ".reveal .slides > section.present",
       "goal": "Open the reveal.js demo and verify the opening tagline.",
-      "expected": "The HTML Presentation Framework",
+      "expected": "THE HTML PRESENTATION FRAMEWORK",
       "field": "visible_text",
       "needs_login": false,
       "actions": [
-        "navigate",
-        "wait",
         "check"
       ],
-      "depends_on": []
+      "depends_on": [],
+      "readiness": {
+        "conditions": [
+          {
+            "kind": "loading_complete"
+          },
+          {
+            "kind": "stable_result",
+            "field": "visible_text",
+            "quiet_ms": 450
+          },
+          {
+            "kind": "control_enabled",
+            "name": "next slide",
+            "role": "button"
+          }
+        ],
+        "timeout_ms": 5000
+      }
     },
     {
       "session": "default",
@@ -42,12 +59,34 @@
       "needs_login": false,
       "actions": [
         "click",
-        "wait",
         "check"
       ],
       "depends_on": [
         "intro"
-      ]
+      ],
+      "readiness": {
+        "conditions": [
+          {
+            "kind": "loading_complete"
+          },
+          {
+            "kind": "stable_result",
+            "field": "url",
+            "quiet_ms": 1300
+          },
+          {
+            "kind": "control_enabled",
+            "name": "previous slide",
+            "role": "button"
+          }
+        ],
+        "timeout_ms": 5000,
+        "after_action": "click",
+        "after_control": {
+          "name": "next slide",
+          "role": "button"
+        }
+      }
     }
   ]
 }

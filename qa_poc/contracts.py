@@ -180,6 +180,9 @@ class PageControl(Contract):
     selected: str | None = None
     options: list[str] = Field(default_factory=list)
     input_type: str = ""
+    form: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    external_navigation: bool = Field(default=False, exclude_if=lambda value: not value)
+    link_group: int | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class PageObservation(Contract):
@@ -191,6 +194,8 @@ class PageObservation(Contract):
     controls: list[PageControl] = Field(default_factory=list)
     document_ready: bool | None = Field(default=None, exclude_if=lambda value: value is None)
     loading: bool | None = Field(default=None, exclude_if=lambda value: value is None)
+    text_region_state: Literal["complete", "ambiguous", "missing"] | None = Field(
+        default=None, exclude_if=lambda value: value is None)
     truncated_projections: list[str] = Field(default_factory=list, exclude_if=lambda value: not value)
     table: "TableObservation | None" = Field(default=None, exclude_if=lambda value: value is None)
 

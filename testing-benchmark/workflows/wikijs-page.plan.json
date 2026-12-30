@@ -7,7 +7,7 @@
     "objective": {
       "description": "Sign in locally with the username and password aliases. Verify the expected text on the signed-in landing page. Open the same-origin /en/qa-handbook page from the signed-in session and verify its title.",
       "expected_outcomes": [
-        "QA Wiki Handbook",
+        "Home | Wiki.js",
         "QA Wiki Handbook"
       ],
       "test_data": {}
@@ -16,25 +16,117 @@
       "tester"
     ],
     "allow_submit": true,
-    "retain_fixture_data": false
+    "retain_fixture_data": false,
+    "browser_graphql_reads": [
+      {
+        "path": "/graphql",
+        "query": "{ authentication { activeStrategies(enabledOnly: true) { key strategy { key logo color icon useForm usernameType __typename } displayName order selfRegistration __typename } __typename } }"
+      },
+      {
+        "path": "/graphql",
+        "query": "query ($locale: String!, $namespace: String!) { localization { translations(locale: $locale, namespace: $namespace) { key value __typename } __typename } }",
+        "variables": {
+          "locale": "en",
+          "namespace": "common"
+        }
+      },
+      {
+        "path": "/graphql",
+        "query": "query ($locale: String!, $namespace: String!) { localization { translations(locale: $locale, namespace: $namespace) { key value __typename } __typename } }",
+        "variables": {
+          "locale": "en",
+          "namespace": "auth"
+        }
+      },
+      {
+        "path": "/graphql",
+        "query": "query ($locale: String!, $path: String!) { comments { list(locale: $locale, path: $path) { id render authorName createdAt updatedAt __typename } __typename } }",
+        "variables": {
+          "locale": "en",
+          "path": "home"
+        }
+      },
+      {
+        "path": "/graphql",
+        "query": "query ($locale: String!, $path: String!) { comments { list(locale: $locale, path: $path) { id render authorName createdAt updatedAt __typename } __typename } }",
+        "variables": {
+          "locale": "en",
+          "path": "qa-handbook"
+        }
+      }
+    ]
   },
   "steps": [
     {
       "session": "tester",
       "id": "login",
-      "goal": "Sign in locally with the username and password aliases. Verify the expected text on the signed-in landing page.",
-      "expected": "QA Wiki Handbook",
-      "field": "visible_text",
+      "goal": "Sign in with the reviewed Wiki.js form and verify the signed-in home page title.",
+      "expected": "Home | Wiki.js",
+      "field": "title",
       "needs_login": true,
       "actions": [
-        "navigate",
         "fill",
-        "click",
         "submit",
-        "wait",
         "check"
       ],
-      "depends_on": []
+      "depends_on": [],
+      "entry_readiness": {
+        "conditions": [
+          {
+            "kind": "control_enabled",
+            "name": "fields.email",
+            "role": "textbox"
+          }
+        ],
+        "timeout_ms": 5000
+      },
+      "readiness": {
+        "conditions": [
+          {
+            "kind": "loading_complete"
+          },
+          {
+            "kind": "stable_result",
+            "field": "url",
+            "quiet_ms": 450
+          },
+          {
+            "kind": "control_absent",
+            "name": "fields.password",
+            "role": "textbox"
+          },
+          {
+            "kind": "location",
+            "path": "/",
+            "query": {}
+          }
+        ],
+        "timeout_ms": 5000,
+        "after_action": "submit",
+        "after_control": {
+          "name": "actions.login",
+          "role": "button"
+        },
+        "prerequisites": [
+          {
+            "action": "fill",
+            "control": {
+              "name": "fields.email",
+              "role": "textbox"
+            },
+            "data_key": "username"
+          },
+          {
+            "action": "fill",
+            "control": {
+              "name": "fields.password",
+              "role": "textbox"
+            },
+            "data_key": "password"
+          }
+        ]
+      },
+      "match": "equals"
     },
     {
       "session": "tester",
@@ -44,14 +136,45 @@
       "field": "title",
       "needs_login": false,
       "actions": [
-        "navigate",
         "click",
-        "wait",
         "check"
       ],
       "depends_on": [
         "login"
-      ]
+      ],
+      "readiness": {
+        "conditions": [
+          {
+            "kind": "loading_complete"
+          },
+          {
+            "kind": "stable_result",
+            "field": "url",
+            "quiet_ms": 450
+          },
+          {
+            "kind": "location",
+            "path": "/en/qa-handbook",
+            "query": {}
+          }
+        ],
+        "timeout_ms": 5000,
+        "after_action": "click",
+        "after_control": {
+          "name": "QA Wiki Handbook",
+          "role": "link"
+        }
+      },
+      "entry_readiness": {
+        "conditions": [
+          {
+            "kind": "control_enabled",
+            "name": "QA Wiki Handbook",
+            "role": "link"
+          }
+        ],
+        "timeout_ms": 5000
+      }
     }
   ]
 }

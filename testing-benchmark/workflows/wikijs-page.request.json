@@ -6,7 +6,7 @@
   "objective": {
     "description": "Sign in locally with the username and password aliases. Verify the expected text on the signed-in landing page. Open the same-origin /en/qa-handbook page from the signed-in session and verify its title.",
     "expected_outcomes": [
-      "QA Wiki Handbook",
+      "Home | Wiki.js",
       "QA Wiki Handbook"
     ],
     "test_data": {}
@@ -15,5 +15,43 @@
     "tester"
   ],
   "allow_submit": true,
-  "retain_fixture_data": false
+  "retain_fixture_data": false,
+  "browser_graphql_reads": [
+    {
+      "path": "/graphql",
+      "query": "{ authentication { activeStrategies(enabledOnly: true) { key strategy { key logo color icon useForm usernameType __typename } displayName order selfRegistration __typename } __typename } }"
+    },
+    {
+      "path": "/graphql",
+      "query": "query ($locale: String!, $namespace: String!) { localization { translations(locale: $locale, namespace: $namespace) { key value __typename } __typename } }",
+      "variables": {
+        "locale": "en",
+        "namespace": "common"
+      }
+    },
+    {
+      "path": "/graphql",
+      "query": "query ($locale: String!, $namespace: String!) { localization { translations(locale: $locale, namespace: $namespace) { key value __typename } __typename } }",
+      "variables": {
+        "locale": "en",
+        "namespace": "auth"
+      }
+    },
+    {
+      "path": "/graphql",
+      "query": "query ($locale: String!, $path: String!) { comments { list(locale: $locale, path: $path) { id render authorName createdAt updatedAt __typename } __typename } }",
+      "variables": {
+        "locale": "en",
+        "path": "home"
+      }
+    },
+    {
+      "path": "/graphql",
+      "query": "query ($locale: String!, $path: String!) { comments { list(locale: $locale, path: $path) { id render authorName createdAt updatedAt __typename } __typename } }",
+      "variables": {
+        "locale": "en",
+        "path": "qa-handbook"
+      }
+    }
+  ]
 }

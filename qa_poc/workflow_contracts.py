@@ -1,5 +1,6 @@
 """Reviewed browser workflows and the bounded action interface."""
 from typing import Annotated, Literal
+import re
 from urllib.parse import urlsplit
 
 from pydantic import AnyHttpUrl, Field, model_validator
@@ -8,11 +9,41 @@ from .contracts import (AssertionSpec, Capability, Contract, RequirementMapping,
                         TestObjective, TestPlan, validate_coverage)
 
 ActionName = Literal["navigate", "click", "fill", "select", "toggle", "submit", "reload", "wait", "check"]
+SemanticName = Annotated[str, Field(min_length=1, max_length=160, pattern=r"\S")]
 
 
 def origin(url):
     parsed = urlsplit(str(url))
     return parsed.scheme, parsed.hostname, parsed.port or (443 if parsed.scheme == "https" else 80)
+
+
+def graphql_read_key(query):
+    return tuple(re.findall(r"[_A-Za-z][_0-9A-Za-z]*|[^\s,]", query))
+
+
+class BrowserGraphQLRead(Contract):
+    path: str = Field(pattern=r"^/[a-zA-Z0-9_/-]+$", max_length=160)
+    query: str = Field(min_length=3, max_length=2000)
+    variables: dict[SemanticName, SemanticName] = Field(default_factory=dict, max_length=8,
+                                                       exclude_if=lambda value: not value)
+
+    @model_validator(mode="after")
+    def require_literal_selection(self):
+        tokens = graphql_read_key(self.query)
+        if (not tokens or tokens[0] not in {"{", "query"} or "{" not in tokens or tokens[-1] != "}"
+                or not re.fullmatch(r"[\s{},:_A-Za-z0-9()$!]+", self.query)):
+            raise ValueError("Review a single GraphQL read with explicitly bound variables")
+        variables = {tokens[index + 1] for index, token in enumerate(tokens[:-1]) if token == "$"}
+        if variables != self.variables.keys():
+            raise ValueError("Each GraphQL variable needs an exact reviewed value")
+        depth = 0
+        for token in tokens[tokens.index("{"):-1]:
+            depth += int(token == "{") - int(token == "}")
+            if depth < 1:
+                raise ValueError("Review exactly one GraphQL read")
+        if depth != 1:
+            raise ValueError("Review a balanced GraphQL selection")
+        return self
 
 
 class WorkflowRequest(Contract):
@@ -21,6 +52,8 @@ class WorkflowRequest(Contract):
     sessions: list[str] = Field(default_factory=lambda: ["default"], min_length=1, max_length=12)
     browser_read_origins: list[AnyHttpUrl] = Field(default_factory=list, max_length=8,
                                                   exclude_if=lambda value: not value)
+    browser_graphql_reads: list[BrowserGraphQLRead] = Field(default_factory=list, max_length=8,
+                                                           exclude_if=lambda value: not value)
     allow_submit: bool = False
     retain_fixture_data: bool = False
 
@@ -59,12 +92,10 @@ class ObservationGate(Contract):
         return self
 
 
-SemanticName = Annotated[str, Field(min_length=1, max_length=160, pattern=r"\S")]
-
-
 class NamedControl(Contract):
     name: SemanticName
     role: SemanticName | None = None
+    form: SemanticName | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class LoadingComplete(Contract):
@@ -75,22 +106,51 @@ class ControlEnabled(NamedControl):
     kind: Literal["control_enabled"]
 
 
+class ControlAbsent(NamedControl):
+    kind: Literal["control_absent"]
+
+
+class LocationReady(Contract):
+    kind: Literal["location"]
+    path: str = Field(pattern=r"^/[^?#]*$", max_length=240)
+    query: dict[SemanticName, SemanticName] = Field(default_factory=dict, max_length=8)
+
+
 class StableResult(Contract):
     kind: Literal["stable_result"]
-    field: Literal["status_text", "visible_text", "table_rows"]
+    field: Literal["status_text", "visible_text", "table_rows", "url"]
     quiet_ms: int = Field(default=300, ge=100, le=2000, strict=True)
     allow_empty: bool = False
 
 
+class RequiredAction(Contract):
+    action: Literal["navigate", "reload", "click", "fill", "select", "toggle"]
+    control: NamedControl | None = None
+    data_key: str | None = None
+
+    @model_validator(mode="after")
+    def validate_action(self):
+        if self.control and self.action in {"navigate", "reload"}:
+            raise ValueError("Page actions cannot specify a control")
+        if self.data_key and self.action not in {"fill", "select"}:
+            raise ValueError("Only input actions can specify a data alias")
+        return self
+
+
 class ReadinessPolicy(Contract):
-    conditions: list[Annotated[LoadingComplete | ControlEnabled | StableResult, Field(discriminator="kind")]] = Field(
+    conditions: list[Annotated[LoadingComplete | ControlEnabled | ControlAbsent | LocationReady | StableResult,
+                               Field(discriminator="kind")]] = Field(
         min_length=1, max_length=6)
     timeout_ms: int = Field(default=4000, ge=250, le=5000, strict=True)
     after_action: Literal["navigate", "reload", "click", "fill", "select", "toggle", "submit"] | None = None
     after_control: NamedControl | None = None
+    prerequisites: list[RequiredAction] = Field(default_factory=list, max_length=8,
+                                                exclude_if=lambda value: not value)
 
     @model_validator(mode="after")
     def check_window(self):
+        if self.prerequisites and self.after_action is None:
+            raise ValueError("Required actions need a final readiness trigger")
         if self.after_control and self.after_action not in {"click", "fill", "select", "toggle", "submit"}:
             raise ValueError("A readiness trigger control requires an element action")
         if any(isinstance(item, StableResult) and item.quiet_ms >= self.timeout_ms for item in self.conditions):
@@ -123,15 +183,24 @@ class WorkflowStep(Contract):
     actions: list[ActionName] = Field(min_length=1, max_length=9)
     gate: ObservationGate | None = None
     readiness: ReadinessPolicy | None = Field(default=None, exclude_if=lambda value: value is None)
+    entry_readiness: ReadinessPolicy | None = Field(default=None, exclude_if=lambda value: value is None)
     table: TableProjection | None = Field(default=None, exclude_if=lambda value: value is None)
+    text_region: str | None = Field(default=None, max_length=160, pattern=r"^[.A-Za-z_][.># A-Za-z_0-9-]*$",
+                                    exclude_if=lambda value: value is None)
 
     @model_validator(mode="after")
     def check_observation(self):
+        if self.entry_readiness and self.entry_readiness.after_action:
+            raise ValueError("Entry readiness cannot depend on an action in the step")
+        if self.text_region and self.field != "visible_text":
+            raise ValueError("A text region requires a visible-text assertion")
         if self.readiness:
             if self.gate or "wait" in self.actions:
                 raise ValueError("Structured readiness replaces the legacy gate and wait action for this step")
             if self.readiness.after_action and self.readiness.after_action not in self.actions:
                 raise ValueError("The readiness trigger must be an approved action")
+            if any(item.action not in self.actions for item in self.readiness.prerequisites):
+                raise ValueError("Required actions must be approved for the step")
             if self.readiness.after_action is None and set(self.actions) != {"check"}:
                 raise ValueError("Readiness on step entry requires a check-only step or an approved action trigger")
         if self.match in {"contains_all", "in_order"}:

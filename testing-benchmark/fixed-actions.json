@@ -4,16 +4,9 @@
       [
         "click",
         "next slide"
-      ],
-      [
-        "wait"
       ]
     ],
-    "intro": [
-      [
-        "wait"
-      ]
-    ]
+    "intro": []
   },
   "linkding-bookmark": {
     "login": [
@@ -30,18 +23,12 @@
       [
         "submit",
         "Login"
-      ],
-      [
-        "wait"
       ]
     ],
     "bookmark": [
       [
         "click",
         "qa-fixture"
-      ],
-      [
-        "wait"
       ]
     ]
   },
@@ -60,9 +47,6 @@
       [
         "submit",
         "Login"
-      ],
-      [
-        "wait"
       ]
     ],
     "category": [
@@ -72,9 +56,6 @@
       ],
       [
         "reload"
-      ],
-      [
-        "wait"
       ]
     ]
   },
@@ -93,9 +74,6 @@
       [
         "submit",
         "Log In"
-      ],
-      [
-        "wait"
       ]
     ],
     "book_page": [
@@ -108,15 +86,13 @@
         "QA onboarding checklist"
       ],
       [
-        "wait"
+        "click",
+        "QA onboarding checklist"
       ]
     ]
   },
   "wikijs-page": {
     "login": [
-      [
-        "wait"
-      ],
       [
         "fill",
         "fields.email",
@@ -130,18 +106,12 @@
       [
         "submit",
         "actions.login"
-      ],
-      [
-        "wait"
       ]
     ],
     "page": [
       [
         "click",
         "QA Wiki Handbook"
-      ],
-      [
-        "wait"
       ]
     ]
   }

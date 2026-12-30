@@ -112,8 +112,11 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("output", type=Path)
     parser.add_argument("--prepare", action="store_true")
+    parser.add_argument("--source-root", type=Path, help="Use an existing copy of the pinned ES5 example")
     args = parser.parse_args()
-    root = Path(".local/todomvc") / REVISION
+    if args.source_root and args.prepare:
+        parser.error("Use either --source-root or --prepare")
+    root = args.source_root or Path(".local/todomvc") / REVISION
     if args.prepare:
         prepare(root)
     if not (root / "index.html").exists():

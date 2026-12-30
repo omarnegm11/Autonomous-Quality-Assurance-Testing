@@ -3,6 +3,7 @@ from dataclasses import dataclass
 import hashlib
 import json
 import time
+from urllib.parse import parse_qs, urlsplit
 
 from playwright.sync_api import Error, TimeoutError
 
@@ -13,9 +14,14 @@ POLL_MS = 100
 MAX_SAMPLES = 51
 
 
+def session_proof(name):
+    return "session-" + hashlib.sha256(name.encode()).hexdigest()
+
+
 def matches_control(target, control):
     return not target or (isinstance(control, dict) and control.get("label") == target.name
-                          and (target.role is None or control.get("role") == target.role))
+                          and (target.role is None or control.get("role") == target.role)
+                          and (target.form is None or control.get("form") == target.form))
 
 
 def valid_trigger(policy, trigger):
@@ -25,16 +31,31 @@ def valid_trigger(policy, trigger):
                 and matches_control(policy.after_control, trigger.get("control")))
 
 
+def required_actions_completed(policy, actions):
+    remaining = iter(actions)
+    return all(any(event.get("action") == item.action
+                   and matches_control(item.control, event.get("control"))
+                   and (item.data_key is None or item.data_key == event.get("data_key"))
+                   for event in remaining) for item in policy.prerequisites)
+
+
 def readiness_signals(policy, data):
     signals = []
     truncated = data.get("truncated_projections", [])
     for condition in policy.conditions:
         if condition.kind == "loading_complete":
             signal = "ready" if data.get("document_ready") is True and data.get("loading") is False else "loading"
-        elif condition.kind == "control_enabled":
+        elif condition.kind == "location":
+            url = urlsplit(data.get("url", ""))
+            query = parse_qs(url.query)
+            signal = ("ready" if url.path == condition.path and
+                      all(query.get(key) == [value] for key, value in condition.query.items()) else "location_unreached")
+        elif condition.kind in {"control_enabled", "control_absent"}:
             controls = [control for control in data["controls"] if matches_control(condition, control)]
             if "controls" in truncated:
                 signal = "control_scope_truncated"
+            elif condition.kind == "control_absent":
+                signal = "control_present" if controls else "ready"
             elif len(controls) != 1:
                 signal = "control_missing" if not controls else "control_ambiguous"
             else:
@@ -108,8 +129,8 @@ class ReadinessWait:
     error: BudgetExpired | Error | None = None
 
 
-def wait_for_readiness(browser, step, trigger):
-    policy = step.readiness
+def wait_for_readiness(browser, step, trigger, *, policy=None):
+    policy = policy or step.readiness
     start = time.monotonic()
     deadline = start + policy.timeout_ms / 1000
     samples = []

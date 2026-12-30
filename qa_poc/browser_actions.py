@@ -1,4 +1,5 @@
 """Semantic observation and actions for approved functional workflows."""
+import json
 import time
 from urllib.parse import urljoin, urlsplit
 
@@ -9,10 +10,10 @@ from playwright.sync_api import Error, TimeoutError
 from .browser_adapter import BrowserAdapter
 from .contracts import Capability, IssueCategory, PageObservation
 from .runner import BudgetExpired
-from .workflow_contracts import origin
+from .workflow_contracts import graphql_read_key, origin
 
 
-OBSERVE = r"""({readiness, table}) => {
+OBSERVE = r"""({readiness, table, textRegion}) => {
   const visible = e => e.checkVisibility() && e.getClientRects().length > 0;
   const text = e => (e.innerText || e.textContent || '').trim().replace(/\s+/g, ' ');
   const labelText = e => {
@@ -30,10 +31,18 @@ OBSERVE = r"""({readiness, table}) => {
   const eligible = [...document.querySelectorAll('a[href],button,input,textarea,select,[role=button],[role=link],[role=checkbox],[role=switch]')]
     .filter(e => visible(e) && !e.matches('input[type=hidden],input[type=file]'));
   const elements = eligible.slice(0,60);
+  const linkGroups = new Map();
   const statuses = [...document.querySelectorAll('[role=status]')]
     .filter(e => visible(e) && !e.closest('[aria-busy=true]'));
   const statusText = statuses.map(text).filter(Boolean).join(' ');
-  const bodyText = document.body?.innerText || '';
+  let bodyText = document.body?.innerText || '';
+  let textRegionState = null;
+  if (textRegion) {
+    let regions = [];
+    try { regions = [...document.querySelectorAll(textRegion)].filter(visible); } catch {}
+    textRegionState = regions.length === 1 ? 'complete' : regions.length ? 'ambiguous' : 'missing';
+    bodyText = regions.length === 1 ? regions[0].innerText : '';
+  }
   const tableData = () => {
     const displayText = node => (node.innerText ?? '').trim().replace(/\s+/g,' ');
     const labelOf = t => t.getAttribute('aria-label') || (t.caption ? displayText(t.caption) : label(t));
@@ -74,6 +83,7 @@ OBSERVE = r"""({readiness, table}) => {
   return { elements, statusText: statusText.slice(0,1000), title: document.title, text: bodyText.slice(0,4000),
     extras: {
       document_ready: readiness ? document.readyState !== 'loading' : null,
+      text_region_state: textRegionState,
       loading: readiness ? [...document.querySelectorAll('[aria-busy=true]')].some(visible) : null,
       truncated_projections: readiness ? [
         ...(eligible.length > 60 ? ['controls'] : []),
@@ -88,7 +98,13 @@ OBSERVE = r"""({readiness, table}) => {
         tag === 'input' || tag === 'button' ? e.type : '';
       const role = e.getAttribute('role') || ({a:'link',button:'button',select:'combobox',textarea:'textbox'})[tag]
         || ({checkbox:'checkbox',radio:'radio',submit:'button',button:'button',number:'spinbutton'})[type] || 'textbox';
+      const localLink = tag === 'a' && e.origin === location.origin && !e.target;
+      if (localLink && !linkGroups.has(e.href)) linkGroups.set(e.href, linkGroups.size);
       return { role, label: label(e).slice(0,160), input_type: type,
+        external_navigation: tag === 'a' && e.hasAttribute('href') && e.origin !== location.origin,
+        link_group: localLink ? linkGroups.get(e.href) : null,
+        form: e.form ? (e.form.getAttribute('aria-label') || e.form.getAttribute('id') || e.form.getAttribute('name') ||
+          'form ' + (Array.from(document.forms).indexOf(e.form) + 1)).slice(0,160) : null,
         filled: role === "textbox" || role === "spinbutton" ? Boolean(e.value) : null,
         disabled: e.matches(':disabled') || Boolean(e.closest('[aria-disabled=true]')),
         checked: e.matches('input[type=checkbox],input[type=radio]') ? e.checked :
@@ -109,7 +125,8 @@ class UncertainSubmission(RuntimeError):
 
 
 class FunctionalBrowser(BrowserAdapter):
-    def __init__(self, config, target, board, store, session_names, credentials, *, retain_fixture_data=False, browser_read_origins=()):
+    def __init__(self, config, target, board, store, session_names, credentials, *,
+                 retain_fixture_data=False, browser_read_origins=(), browser_graphql_reads=()):
         super().__init__(config, target, board, store)
         self.session_names = session_names
         self.credentials = credentials
@@ -133,6 +150,8 @@ class FunctionalBrowser(BrowserAdapter):
         self.deadline = time.monotonic() + config.max_seconds
         self.allowed_origin = origin(target.url)
         self.browser_read_origins = {origin(url) for url in browser_read_origins}
+        self.browser_graphql_reads = {(read.path, graphql_read_key(read.query), tuple(sorted(read.variables.items())))
+                                      for read in browser_graphql_reads}
         self.reported_external_reads = set()
 
     def check_stop(self):
@@ -188,14 +207,15 @@ class FunctionalBrowser(BrowserAdapter):
             self.route_external_read(route)
             return
         options = {}
+        reviewed_read = self.is_reviewed_graphql_read(request)
         if request.method == "POST":
-            if not self.post_allowed or request.frame.page != self.submission_page:
-                route.abort()
-                return
-            self.post_allowed = False
-            self.submission_requests += 1
-            if self.deep is not None:
-                if self.deep.note_post(request.url):
+            if not reviewed_read:
+                if not self.post_allowed or request.frame.page != self.submission_page:
+                    route.abort()
+                    return
+                self.post_allowed = False
+                self.submission_requests += 1
+                if self.deep is not None and self.deep.note_post(request.url):
                     options["headers"] = {**request.all_headers(), "x-qa-run": self.deep.marker}
         elif request.method not in {"GET", "HEAD"}:
             route.abort()
@@ -205,7 +225,7 @@ class FunctionalBrowser(BrowserAdapter):
             limit = 4 if request.method == "POST" else 12
             response = route.fetch(max_redirects=0, max_retries=0, timeout=self.timeout(limit), **options)
         except (Error, BudgetExpired) as exc:
-            if request.method == "POST":
+            if request.method == "POST" and not reviewed_read:
                 self.post_uncertain = self.submission_outcome_uncertain = True
             elif (isinstance(exc, TimeoutError) and request.is_navigation_request()
                   and request.resource_type == "document" and request.frame == self.page.main_frame):
@@ -214,7 +234,9 @@ class FunctionalBrowser(BrowserAdapter):
             return
         try:
             location = response.headers.get("location")
-            if 300 <= response.status < 400 and location and origin(urljoin(request.url, location)) != self.allowed_origin:
+            if reviewed_read and 300 <= response.status < 400:
+                route.abort()
+            elif 300 <= response.status < 400 and location and origin(urljoin(request.url, location)) != self.allowed_origin:
                 route.abort()
             elif 300 <= response.status < 400 and location and request.method == "POST" and response.status in {307, 308}:
                 # Do not forward a POST through a redirect after it may have committed.
@@ -224,6 +246,37 @@ class FunctionalBrowser(BrowserAdapter):
                 route.fulfill(response=response)
         finally:
             response.dispose()
+
+    def is_reviewed_graphql_read(self, request):
+        if (not self.browser_graphql_reads or request.method != "POST"
+                or request.resource_type not in {"fetch", "xhr"} or origin(request.url) != self.allowed_origin):
+            return False
+        url = urlsplit(request.url)
+        raw = request.post_data
+        if (url.query or request.headers.get("content-type", "").split(";")[0] != "application/json"
+                or not raw or len(raw) > 8192):
+            return False
+        try:
+            payload = json.loads(raw)
+        except ValueError:
+            return False
+        entries = payload if isinstance(payload, list) else [payload]
+        if not 1 <= len(entries) <= 8:
+            return False
+        for item in entries:
+            if (not isinstance(item, dict) or not item.keys() <= {"query", "variables", "operationName", "extensions"}
+                    or item.get("extensions") not in (None, {})
+                    or item.get("operationName") not in (None, "") or not isinstance(item.get("query"), str)):
+                return False
+            variables = item.get("variables")
+            if variables is None:
+                variables = {}
+            if not isinstance(variables, dict) or any(not isinstance(value, str) for value in variables.values()):
+                return False
+            key = url.path, graphql_read_key(item["query"]), tuple(sorted(variables.items()))
+            if key not in self.browser_graphql_reads:
+                return False
+        return True
 
     def route_external_read(self, route):
         request = route.request
@@ -306,6 +359,17 @@ class FunctionalBrowser(BrowserAdapter):
             self.status[self.active] = response.status
 
     def inspect(self, step=None, *, preview=True):
+        try:
+            return self._inspect(step, preview)
+        except Error as error:
+            if not any(message in str(error) for message in
+                       ("Execution context was destroyed", "Cannot find context with specified id")):
+                raise
+            self.snapshot = None
+            self.page.wait_for_load_state("domcontentloaded", timeout=self.timeout())
+            return self._inspect(step, preview=False)
+
+    def _inspect(self, step, preview):
         self.check_stop()
         if preview and self.presenter is not None:
             self.presenter.preview(self.page, self.active, self.deadline - time.monotonic())
@@ -314,6 +378,7 @@ class FunctionalBrowser(BrowserAdapter):
             "readiness": bool(step and (step.readiness or step.field == "visible_control"
                                          or step.match in {"contains_all", "in_order"})),
             "table": table.model_dump() if table else None,
+            "textRegion": step.text_region if step else None,
         })
         if previous:
             previous.dispose()
@@ -345,7 +410,7 @@ class FunctionalBrowser(BrowserAdapter):
         table = step.table.model_dump() if step.table else None
         handle = self.page.wait_for_function(
             f"(args) => {{ const {{elements, ...sample}} = ({OBSERVE})(args); return sample; }}",
-            arg={"readiness": True, "table": table}, timeout=timeout)
+            arg={"readiness": True, "table": table, "textRegion": step.text_region}, timeout=timeout)
         try:
             sample = handle.json_value()
         finally:
@@ -421,6 +486,8 @@ class FunctionalBrowser(BrowserAdapter):
                     self.preview_pointer(element)
                     control_element.click(timeout=timeout)
             elif name == "click" and role in {"link", "button"} and input_type != "submit":
+                if control.get("external_navigation"):
+                    raise RecoverableAction("This link leaves the reviewed browser origin")
                 self.preview_pointer(element)
                 element.as_element().click(timeout=timeout)
             elif name == "submit" and role == "button":
@@ -445,7 +512,8 @@ class FunctionalBrowser(BrowserAdapter):
             clicked = False
             try:
                 with self.page.expect_response(
-                    lambda response: response.request.method == "POST" and origin(response.url) == self.allowed_origin,
+                    lambda response: response.request.method == "POST" and origin(response.url) == self.allowed_origin
+                    and not self.is_reviewed_graphql_read(response.request),
                     timeout=min(2500, timeout),
                 ):
                     element.click(timeout=timeout)

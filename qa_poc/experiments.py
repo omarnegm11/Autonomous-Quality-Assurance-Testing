@@ -18,6 +18,7 @@ from .browser_workflow import retry_settings, run_reviewed_workflow
 from .config import ModelBrowserSettings
 from .dashboard_workflows import BrowserLaunch
 from .evaluators import browser_value, matches, observation_ready
+from .readiness import required_actions_completed, session_proof
 from .workflow_contracts import ActionName, BrowserAction, Contract
 
 OpaqueId = Annotated[str, Field(pattern=r"^[a-zA-Z0-9_-]{1,80}$")]
@@ -29,6 +30,7 @@ class FixedAction(Contract):
     action: ActionName
     label: str = ""
     role: str = ""
+    form: str = Field(default="", exclude_if=lambda value: not value)
     data_key: str = ""
     checked: bool = True
 
@@ -99,11 +101,17 @@ class FixedChooser:
         queue = self.by_step.get(payload["step_id"], [])
         if not queue:
             return None, None
-        item = queue.pop(0)
+        item = queue[0]
         controls = [c for c in payload["observation"]["controls"]
-                    if c["label"] == item.label and (not item.role or c["role"] == item.role)]
+                    if c["label"] == item.label and not c["disabled"]
+                    and (not item.role or c["role"] == item.role)
+                    and (not item.form or c.get("form") == item.form)
+                    and (item.action != "click" or (c["input_type"] != "submit" and not c.get("external_navigation")))]
         if item.label and len(controls) != 1:
-            return None, None
+            groups = {control.get("link_group") for control in controls}
+            if item.action != "click" or len(groups) != 1 or None in groups:
+                return None, None
+        queue.pop(0)
         return BrowserAction(action=item.action, ref=controls[0]["ref"] if item.label else "",
                              data_key=item.data_key, checked=item.checked), None
 
@@ -122,7 +130,8 @@ class SeededChooser:
             ref = control["ref"]
             input_type = control["input_type"]
             role = control["role"]
-            if role in {"link", "button"} and input_type != "submit" and "click" in permitted:
+            if (role in {"link", "button"} and input_type != "submit" and "click" in permitted
+                    and not control.get("external_navigation")):
                 candidates.append(BrowserAction(action="click", ref=ref))
             if role == "button" and "submit" in permitted:
                 candidates.append(BrowserAction(action="submit", ref=ref))
@@ -231,6 +240,7 @@ def run_public_job(job, cfg, manifest, settings=None):
 
 
 def backed_assertions(folder, report):
+    folder = folder.resolve()
     outcomes = {}
     for check in report.get("assertions", []):
         outcome = check["outcome"]
@@ -255,11 +265,27 @@ def backed_readiness_trigger(folder, step, artifact, check):
         return False
     if int(before.split("_")[-1]) >= int(after.split("_")[-1]):
         return False
-    return any(
-        event["proposal"].get("goal_id") == step.id and event["proposal"].get("tool") == trigger["action"]
-        and event["result"].get("action_id") == before and event["result"].get("ok") is True
-        for event in (json.loads(line) for line in trace.read_text(encoding="utf-8").splitlines() if line)
-    )
+    completed = []
+    session_identifiers = {step.session, session_proof(step.session)}
+    for line in trace.read_text(encoding="utf-8").splitlines():
+        event = json.loads(line)
+        proposal, result = event["proposal"], event["result"]
+        if proposal.get("goal_id") != step.id or result.get("ok") is not True:
+            continue
+        evidence = proposal.get("arguments", {})
+        action_id = result.get("action_id", "")
+        if action_id == before and proposal.get("tool") == trigger["action"]:
+            # Historical single-trigger runs used empty action arguments.
+            if not evidence and not step.readiness.prerequisites and "session" not in trigger:
+                return True
+            return (evidence == trigger and evidence.get("session") in session_identifiers
+                    and required_actions_completed(step.readiness, completed))
+        if (re.fullmatch(r"action_[0-9]{4,}", action_id) and
+                int(action_id.split("_")[-1]) < int(before.split("_")[-1]) and
+                evidence.get("session") in session_identifiers and evidence.get("action_id") == action_id
+                and evidence.get("action") == proposal.get("tool")):
+            completed.append(evidence)
+    return False
 
 
 def rescore_observations(job, folder, report, outcomes):

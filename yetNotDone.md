@@ -1,5 +1,30 @@
 # Outstanding problems and university requirements
 
+## Authorization and expired-session follow-up
+
+The next core-accuracy and robustness checks now have executable evidence in `scripts/linkding_authorization.py`. Two repetitions each of clean, injected ownership failure, and restored behavior passed all six evaluator trials on the pinned Linkding application.
+
+- Owner reads succeeded in 6/6 attempts. The unrelated account was blocked in 4/4 clean/restored attempts.
+- The evaluator detected and repeated both injected ownership failures. Restoring the filter blocked access in 6/6 attempts.
+- Expired server sessions returned HTTP 401 in 6/6 attempts. Scoped cleanup preserved the unrelated record in 6/6 attempts.
+- Each attempt used a new migrated database. The injection location at `bookmarks/api/routes.py` line 72 is evaluator-known. Automatic localization remains unverified for this fault.
+
+See the [authorization report](../outputs/linkding-authorization-review.md) and [evidence archive](../outputs/linkding-authorization-evidence.zip). These supplemental application request tests add no Groq-versus-baseline trials. Core accuracy and robustness remain partial pending the broader matched fault comparison and full deployment reset evidence.
+
+## 30 December 2026 follow-up
+
+The rerun covered all ten catalog sites and the changed 2048 build. In the 66-slot reference matrix, fixed verified 19/20 clean workflows, random verified 12/20, and Groq 120B verified 4/20 with 16 provider-stopped attempts. A separate 22-slot Groq 20B follow-up verified 19/20 clean workflows with no provider-stopped attempts. All attempts are retained. See the [comparison and evidence index](../outputs/ten-site-review.md).
+
+- Successful action traces now gate reloads, navigation, and ordered login inputs. The fixed baseline passed both repetitions on BookStack, FreshRSS, Wiki.js, and linkding. Wiki.js can issue the exact reviewed GraphQL reads needed by the fixture.
+- The 2048 replay compares the affected control instead of the random tile values. The runner reports a likely, deployment-bound location. An independent clean, changed, and clean check verified the served source and confirmed index.html line 31.
+- The supplemental Gitea API fault produced the expected disagreement between the browser, API, and PostgreSQL in all three comparator strategies. The versioned TodoMVC extension covered the original workflow and the added lifecycle.
+- A separate Linkding evaluator followed the same bookmark ID through the UI, API, and SQLite on four fresh snapshots. Both injected post-save losses were confirmed after reload, and all four trials preserved the unrelated bookmark after scoped cleanup. This evaluator used a deterministic reconciliation decision.
+- The history-on and history-off cohorts used the same prompt and action rules. Provider stops in the history-off cohort limit what the difference establishes. Isolated prompt and ranking experiments, full backend reset across the ten-site matrix, and the contributor demos remain open.
+
+The figures and observations below describe the 29 December baseline. The checklist remains the submission review record.
+
+## 29 December 2026 baseline
+
 **Submission status — incomplete.** Fixed regression verified 10 of 20 clean workflows. Groq verified 8 of 20 and produced conclusive results for 10 fewer assertions. Both detected the same seeded fault twice. Neither automatically located the cause.
 
 The university rubric asks for a fair comparison. It sets no minimum win rate against fixed tests. The most important gaps are unreliable workflow verification, limited fault diversity, missing automatic localization and insufficient evidence of learning.

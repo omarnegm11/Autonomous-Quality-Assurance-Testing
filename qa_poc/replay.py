@@ -3,7 +3,7 @@ from playwright.sync_api import Error
 
 from .browser_actions import FunctionalBrowser, RecoverableAction
 from .evaluators import browser_value, EvidenceUnavailable, matches, observation_ready, save_evidence
-from .readiness import valid_trigger, wait_for_readiness
+from .readiness import required_actions_completed, valid_trigger, wait_for_readiness
 from .runner import BudgetExpired
 from .storage import redact
 from .workflow_contracts import BrowserAction
@@ -29,11 +29,13 @@ def replay_browser(origin, plan, rule):
     if reason:
         return {**attempt, "reason": reason}
     replay = FunctionalBrowser(origin.config, origin.target, origin.board, origin.store, plan.request.sessions, {},
-                               browser_read_origins=plan.request.browser_read_origins)
+                               browser_read_origins=plan.request.browser_read_origins,
+                               browser_graphql_reads=plan.request.browser_graphql_reads)
     replay.deadline = origin.deadline
     replay.browser = origin.browser
     contexts = []
     ready_observation = None
+    completed = {}
     try:
         for session in plan.request.sessions:
             context = replay.browser.new_context(accept_downloads=False, service_workers="block",
@@ -60,8 +62,11 @@ def replay_browser(origin, plan, rule):
             else:
                 replay.perform(action, plan.request.objective.test_data, step.expected, step.field, step.match)
             attempt["steps"].append(f"{action.action} in {event['session']}")
-            trigger = {"action": action.action, "control": control, "action_id": f"replay_{index}"}
-            if step.readiness and step.readiness.after_action is not None and valid_trigger(step.readiness, trigger):
+            trigger = {"action": action.action, "control": control, "action_id": f"replay_{index}",
+                       "data_key": action.data_key}
+            step_actions = completed.setdefault(step.id, [])
+            if (step.readiness and step.readiness.after_action is not None and valid_trigger(step.readiness, trigger)
+                    and required_actions_completed(step.readiness, step_actions)):
                 waited = wait_for_readiness(replay, step, trigger)
                 ready_observation = {**(waited.observation or {}), "readiness": waited.evidence}
                 if isinstance(waited.error, BudgetExpired):
@@ -71,6 +76,7 @@ def replay_browser(origin, plan, rule):
                 if step.id == target.id:
                     break
                 ready_observation = None
+            step_actions.append(trigger)
         replay.session(target.session)
         if target.readiness and target.readiness.after_action is None:
             waited = wait_for_readiness(replay, target, None)

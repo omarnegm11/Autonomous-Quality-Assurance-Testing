@@ -18,7 +18,7 @@ from .deep_verification import (ApiEvidenceChoice, DiagnosisChoice, Support, act
                                 compile_reviewed_plan, read_connections)
 from .evaluators import EvidenceUnavailable, browser_value, matches, observation_ready, save_evidence
 from .live_browser import BrowserPresenter
-from .readiness import valid_trigger, wait_for_readiness
+from .readiness import required_actions_completed, session_proof, valid_trigger, wait_for_readiness
 from .replay import replay_browser, replay_scope
 from .rate_limits import invoke_with_backoff
 from .runner import BudgetExpired, run_workflow
@@ -94,6 +94,7 @@ def retry_settings(cfg):
     return {"provider": cfg.llm_provider, "model": cfg.llm_model,
             "retries": cfg.llm_rate_limit_retries, "max_retry_wait_seconds": cfg.llm_max_retry_wait_seconds,
             "sdk_retries": 0, "reasoning_effort": cfg.llm_reasoning_effort,
+            "history_enabled": cfg.llm_history_enabled,
             "max_actions": cfg.max_actions, "max_seconds": cfg.max_seconds,
             "max_model_tokens": cfg.max_model_tokens, "step_action_limit": STEP_ACTION_LIMIT,
             "no_progress_limit": NO_PROGRESS_LIMIT}
@@ -181,7 +182,7 @@ class ModelActions:
         return {**context, "recent_decisions": recent[-4:]}
 
     def remember(self, role, operation):
-        if self.layout and operation:
+        if self.layout and self.cfg.llm_history_enabled and operation:
             self.recent.append({"role": role, "operation": operation})
             self.recent = self.recent[-24:]
 
@@ -276,8 +277,8 @@ def _save_observation(browser, observation, action_id):
     return data, ref
 
 
-def _event(browser, role, step, action_id, name, ok, reason, ref, call_id=None):
-    event = {"proposal": {"agent": role, "goal_id": step.id, "tool": name, "arguments": {}},
+def _event(browser, role, step, action_id, name, ok, reason, ref, call_id=None, *, action_evidence=None):
+    event = {"proposal": {"agent": role, "goal_id": step.id, "tool": name, "arguments": action_evidence or {}},
              "result": {"action_id": action_id, "ok": ok, "evidence_refs": [ref], "observation": {"result": reason}},
              "tool_call_id": call_id}
     browser.record_tool_event(event)
@@ -319,8 +320,9 @@ def _check_value(browser, step, action_id, ref, data):
     return ""
 
 
-def _reviewed_wait(browser, step, trigger, before_wait=None):
-    result = wait_for_readiness(browser, step, trigger)
+def _reviewed_wait(browser, step, trigger, before_wait=None, *, result=None):
+    if result is None:
+        result = wait_for_readiness(browser, step, trigger)
     action_id = f"action_{browser.board.budgets['actions'] + 1:04d}"
     last = result.observation if result.observation is not None else before_wait
     data = {**(last or {}), "readiness": {
@@ -358,6 +360,18 @@ def execute_step(browser, plan, step, chooser):
                            category=IssueCategory.CONFIGURATION_ENVIRONMENT)
 
     browser.session(step.session)
+    if step.entry_readiness:
+        if action_budget_used(browser.board) >= browser.config.max_actions:
+            raise BudgetExpired("Browser action budget exhausted")
+        readiness = wait_for_readiness(browser, step, None, policy=step.entry_readiness)
+        browser.board.budgets["actions"] += 1
+        ref = save_evidence(browser.board, browser.store, "browser_evidence", f"entry_{step.id}",
+                            {**(readiness.observation or {}), "entry_readiness": readiness.evidence})
+        if isinstance(readiness.error, BudgetExpired):
+            raise readiness.error
+        if readiness.error or readiness.evidence["unmet"]:
+            return _unresolved(browser, step, "Reviewed entry conditions did not settle", "entry_readiness_timeout",
+                               ref, elapsed_ms=readiness.evidence["elapsed_ms"], unmet=readiness.evidence["unmet"])
     if step.readiness and step.readiness.after_action is None:
         if action_budget_used(browser.board) >= browser.config.max_actions:
             raise BudgetExpired("Browser action budget exhausted")
@@ -374,6 +388,7 @@ def execute_step(browser, plan, step, chooser):
     previous = None
     repeated = 0
     submitted = False
+    completed_actions = []
     progressed = rejected = waited = False
     # A bounded action window is separate from the global action and token budgets.
     for _ in range(STEP_ACTION_LIMIT):
@@ -410,11 +425,21 @@ def execute_step(browser, plan, step, chooser):
             return _unresolved(browser, step, "No progress after repeated observations", "no_browser_progress", ref,
                                category=IssueCategory.AGENT_EXECUTION)
         permitted = [name for name in step.actions if not (name == "submit" and submitted)]
+        if (step.readiness and step.readiness.after_action == "submit"
+                and not required_actions_completed(step.readiness, completed_actions)):
+            permitted = [name for name in permitted if name != "submit"]
         if not ready:
             permitted = [name for name in permitted if name != "check"]
         payload = {"ready_to_check": ready, "readiness_gate": step.gate.model_dump() if step.gate else None, "role": role, "step_id": step.id, "step": step.goal, "expected": step.expected, "field": step.field,
                    "match": step.match, "actions": permitted, "observation": data, "last_result": last_feedback,
                    "data_keys": sorted(set(plan.request.objective.test_data) | credentials.keys())}
+        if step.readiness:
+            payload["reviewed_trigger"] = {"action": step.readiness.after_action,
+                                            "control": step.readiness.after_control.model_dump(exclude_none=True)
+                                            if step.readiness.after_control else None}
+            if step.readiness.prerequisites:
+                payload["required_actions"] = [item.model_dump(exclude_none=True) for item in step.readiness.prerequisites]
+                payload["completed_actions"] = completed_actions
         shared = [check for check in browser.board.assertions.values()
                   if browser.deep is not None and check.rule_id in browser.deep.processed_checks][-6:]
         if shared:
@@ -434,11 +459,20 @@ def execute_step(browser, plan, step, chooser):
         browser.board.budgets["actions"] += 1
         control = next((item for item in data["controls"] if action and item["ref"] == action.ref), None)
         wrong_submit = action and action.action == "click" and control and control["input_type"] == "submit"
-        if action is None or action.action not in permitted or wrong_submit:
+        wrong_form = (action and action.action == "submit" and step.needs_login
+                      and step.readiness and step.readiness.prerequisites and control
+                      and (not valid_trigger(step.readiness, {"action": "submit", "control": control})
+                           or not required_actions_completed(step.readiness, [
+                               event for event in completed_actions
+                               if event["control"] is None or event["control"].get("form") == control.get("form")
+                           ])))
+        if action is None or action.action not in permitted or wrong_submit or wrong_form:
             rejected = True
             last_feedback = ("Choose one action from the reviewed list: " + ", ".join(permitted))
             if wrong_submit and "submit" in permitted:
                 last_feedback = "Use action=submit with the current reference for this form button."
+            if wrong_form:
+                last_feedback = "Use the reviewed submit control for the form that received the required inputs."
             _event(browser, role, step, action_id, "rejected", False, last_feedback, ref, call_id)
             continue
         if action.action == "check":
@@ -446,6 +480,11 @@ def execute_step(browser, plan, step, chooser):
             return _check_value(browser, step, action_id, ref, data)
         # Once an approved submission has been requested, there is no automatic replay.
         submitted = submitted or action.action == "submit"
+        submitted_before = browser.submission_requests if action.action == "submit" else None
+        trigger = {"action": action.action, "control": (
+            {key: control[key] for key in ("label", "role", "form") if key in control}
+            if control else None), "action_id": action_id, "session": session_proof(step.session),
+            "data_key": action.data_key}
         try:
             if action.action == "wait" and step.gate:
                 browser.perform(action, plan.request.objective.test_data,
@@ -461,6 +500,25 @@ def execute_step(browser, plan, step, chooser):
             last_feedback = f"Completed {action.action} {label}; advance using the next observation"
         except UncertainSubmission:
             browser.submission_outcome_uncertain = True
+            if (submitted_before is not None and browser.submission_requests > submitted_before
+                    and step.needs_login and step.readiness and valid_trigger(step.readiness, trigger)
+                    and required_actions_completed(step.readiness, completed_actions)
+                    and action_budget_used(browser.board) < browser.config.max_actions):
+                result = wait_for_readiness(browser, step, trigger)
+                observed = {**(result.observation or {}), "readiness": result.evidence}
+                matched = False
+                if not result.error and result.observation is not None and observation_ready(step, observed):
+                    try:
+                        matched = _matches(step, browser_value(step, observed))
+                    except EvidenceUnavailable:
+                        pass
+                if matched:
+                    browser.submission_outcome_uncertain = False
+                    _event(browser, role, step, action_id, "submit", True, "Sign-in confirmed by observation", ref,
+                           call_id, action_evidence=trigger)
+                    return _reviewed_wait(browser, step, trigger, before_wait=data, result=result)
+                ref = save_evidence(browser.board, browser.store, "browser_evidence",
+                                    f"submission_reconciliation_{step.id}", observed)
             _event(browser, role, step, action_id, "submit", False, "Submission uncertain; stopped without replay", ref, call_id)
             raise BudgetExpired("Submission outcome uncertain; no action replayed",
                                 category=IssueCategory.INSUFFICIENT_EVIDENCE, code="submission_uncertain") from None
@@ -477,18 +535,20 @@ def execute_step(browser, plan, step, chooser):
             if browser.deep is not None and browser.deep.profile.replay_failures:
                 record = {"step": step.id, "session": step.session, "action": action.action,
                           "data_key": action.data_key, "checked": action.checked, "evidence": ref,
-                          "control": {key: control[key] for key in ("role", "label", "input_type")} if control else None}
+                          "control": {key: control[key] for key in ("role", "label", "input_type", "form")
+                                      if key in control} if control else None}
                 browser.replay_actions.append(record)
                 browser.store.append("replay_actions.jsonl", record)
-            _event(browser, role, step, action_id, action.action, True, last_feedback, ref, call_id)
-            trigger = {"action": action.action, "control": (
-                {key: control[key] for key in ("label", "role")} if control else None), "action_id": action_id}
-            if step.readiness and valid_trigger(step.readiness, trigger):
+            _event(browser, role, step, action_id, action.action, True, last_feedback, ref, call_id,
+                   action_evidence=trigger)
+            if (step.readiness and valid_trigger(step.readiness, trigger)
+                    and required_actions_completed(step.readiness, completed_actions)):
                 if action_budget_used(browser.board) >= browser.config.max_actions:
                     _unresolved(browser, step, "Browser action budget exhausted before readiness verification",
                                 "readiness_action_budget", ref, elapsed_ms=0, unmet=["readiness_window"])
                     raise BudgetExpired("Browser action budget exhausted")
                 return _reviewed_wait(browser, step, trigger, before_wait=data)
+            completed_actions.append(trigger)
     if step.readiness:
         return _unresolved(browser, step, "Per-step action budget exhausted before the readiness trigger",
                            "readiness_trigger_missing", ref, elapsed_ms=0, unmet=["approved_trigger"])
@@ -553,7 +613,8 @@ def run_reviewed_workflow(cfg: ModelBrowserSettings, plan: ReviewedWorkflow, *, 
     def make_browser():
         browser = FunctionalBrowser(cfg, plan.request.target, board, store, plan.request.sessions, credentials,
                                     retain_fixture_data=plan.request.retain_fixture_data,
-                                    browser_read_origins=plan.request.browser_read_origins)
+                                    browser_read_origins=plan.request.browser_read_origins,
+                                    browser_graphql_reads=plan.request.browser_graphql_reads)
         if live_stream_dir is not None:
             browser.presenter = BrowserPresenter(cfg, stream_dir=live_stream_dir)
         if verification is not None:

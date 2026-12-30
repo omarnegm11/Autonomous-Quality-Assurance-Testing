@@ -27,14 +27,52 @@
       "field": "visible_text",
       "needs_login": true,
       "actions": [
-        "navigate",
         "fill",
-        "click",
         "submit",
-        "wait",
         "check"
       ],
-      "depends_on": []
+      "depends_on": [],
+      "readiness": {
+        "conditions": [
+          {
+            "kind": "loading_complete"
+          },
+          {
+            "kind": "stable_result",
+            "field": "visible_text",
+            "quiet_ms": 450
+          },
+          {
+            "kind": "control_absent",
+            "name": "Password",
+            "role": "textbox"
+          }
+        ],
+        "timeout_ms": 5000,
+        "after_action": "submit",
+        "after_control": {
+          "name": "Login",
+          "role": "button"
+        },
+        "prerequisites": [
+          {
+            "action": "fill",
+            "control": {
+              "name": "Username",
+              "role": "textbox"
+            },
+            "data_key": "username"
+          },
+          {
+            "action": "fill",
+            "control": {
+              "name": "Password",
+              "role": "textbox"
+            },
+            "data_key": "password"
+          }
+        ]
+      }
     },
     {
       "session": "tester",
@@ -46,12 +84,41 @@
       "actions": [
         "click",
         "reload",
-        "wait",
         "check"
       ],
       "depends_on": [
         "login"
-      ]
+      ],
+      "readiness": {
+        "conditions": [
+          {
+            "kind": "loading_complete"
+          },
+          {
+            "kind": "stable_result",
+            "field": "url",
+            "quiet_ms": 450
+          },
+          {
+            "kind": "location",
+            "path": "/i/",
+            "query": {
+              "get": "c_2"
+            }
+          }
+        ],
+        "timeout_ms": 5000,
+        "after_action": "reload",
+        "prerequisites": [
+          {
+            "action": "click",
+            "control": {
+              "name": "QA Feed Category",
+              "role": "link"
+            }
+          }
+        ]
+      }
     }
   ]
 }
