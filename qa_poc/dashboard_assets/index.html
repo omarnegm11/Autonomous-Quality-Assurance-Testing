@@ -25,34 +25,51 @@
     </section>
 
     <section id="setup-view" class="view" hidden>
-      <div class="page-heading"><div><div class="eyebrow">PROJECT CONFIGURATION</div><h1>Project settings</h1><p>Choose a website, define the workflow and review what the agent can do.</p></div><button id="back-workspace" class="button secondary">Run workspace</button></div>
-      <form id="project-form"><div class="setup-layout"><nav class="setup-nav" aria-label="Configuration sections"><a href="#target-section">Test target</a><a href="#browser-objective-section">Objective & plan</a><a href="#model-section">Model & credentials</a><a href="#limits-section">Execution limits</a></nav><div class="setup-sections">
-      <section class="panel form-section" id="target-section"><div class="form-section-title"><span class="section-icon" data-icon="globe"></span><div><h2>Test target</h2><p>Enter the URL of a website you are authorized to test.</p></div></div><div class="form-grid"><label class="span-2">Execution strategy<select name="mode"><option value="llm">Model agents</option><option value="adaptive">Local adaptive</option><option value="random">Random permitted actions</option><option value="fixed">Fixed regression</option></select></label>
+      <div class="page-heading"><div><div class="eyebrow">PROJECT CONFIGURATION</div><h1>Project settings</h1><p>Describe your test, then review the plan before starting.</p></div><button id="back-workspace" class="button secondary">Run workspace</button></div>
+      <form id="project-form">
+        <div class="settings-layout">
+          <section class="panel form-section" id="target-section">
+            <div class="form-section-title"><span class="section-icon" data-icon="globe"></span><div>
+              <h2>Website test</h2><p>Only use a site you have permission to test.</p>
+            </div></div>
+            <div class="form-grid">
+              <label class="span-2">Website URL<input name="app_url" type="url" required placeholder="https://example.com" autocomplete="url"></label>
+              <label class="span-2">What should the tester do?<textarea id="generic-objective" rows="2" required placeholder="Open the catalog and search for a notebook."></textarea></label>
+              <label class="span-2">What should happen?<textarea id="generic-expected" rows="2" required placeholder="The results show a notebook and its price."></textarea><small>Write each expected result on a separate line.</small></label>
+            </div>
+            <label class="checkbox-label"><input id="generic-submit" type="checkbox">Allow reviewed form submissions, including sign-in</label>
+            <div class="draft-row"><button type="button" class="button primary" id="generic-draft"><span data-icon="spark"></span><span id="draft-label">Draft plan</span></button><small>Uses the configured model and saves your inputs.</small></div>
+          </section>
+          <section class="panel form-section" id="browser-objective-section">
+            <div class="form-section-title"><span class="section-icon amber" data-icon="check"></span><div>
+              <h2>Review plan</h2><p id="review-status" role="status"></p>
+            </div></div>
+            <div id="plan-preview"></div>
+            <details class="plan-editor">
+              <summary>Import or edit plan (JSON)</summary>
+              <div class="form-grid"><label class="span-2">Browser plan<textarea id="generic-plan" rows="10" spellcheck="false" placeholder="Paste a reviewed plan here"></textarea></label></div>
+              <button id="generic-import" type="button" class="button secondary small">Use inputs from plan</button>
+            </details>
+            <div id="run-summary"></div>
+            <label class="checkbox-label" id="approval-row"><input id="generic-approved" type="checkbox">I reviewed this plan and the connection settings</label>
+          </section>
+          <div class="panel settings-options">
+            <details id="strategy-section"><summary>Project name &amp; strategy<small id="strategy-summary"></small></summary>
+              <div class="form-grid"><label class="span-2">Project name<input name="name" maxlength="100" placeholder="Defaults to the website hostname"></label>
+              <label class="span-2">Execution strategy<select name="mode"><option value="llm">Model agents</option><option value="adaptive">Local adaptive</option><option value="random">Random permitted actions</option><option value="fixed">Fixed regression</option></select></label>
 <label id="strategy-seed" hidden>Random seed<input type="number" name="seed" value="7" required></label>
 <label id="strategy-fixed" class="span-2" hidden>Fixed actions (JSON)<textarea id="fixed-actions" rows="5" placeholder='[{"step":"home","action":"check"}]'></textarea></label>
-<label class="span-2">Project name<input name="name" required maxlength="100" placeholder="Customer portal QA"></label><label class="span-2">Test website URL<input name="app_url" type="url" required placeholder="https://example.com"></label></div></section>
-      <section class="panel form-section" id="browser-objective-section">
-        <div class="form-section-title"><span class="section-icon amber" data-icon="check"></span><div><h2>Objective &amp; plan</h2><p>Define the workflow and review the plan before running it.</p></div></div>
-        <div class="form-grid">
-          <label class="span-2">Objective<textarea id="generic-objective" rows="3" required placeholder="Describe what the agent should verify"></textarea></label>
-          <label class="span-2">Expected outcomes<textarea id="generic-expected" rows="4" required placeholder="One outcome per line"></textarea></label>
-          <label>Test sessions<input id="generic-sessions" value="default" required><small>Use commas to separate session names.</small></label>
+</div>
+            </details>
+            <details id="sessions-section"><summary>Accounts &amp; test data<small id="session-summary"></small></summary>
+              <div class="form-grid">          <label>Test sessions<input id="generic-sessions" value="default" required><small>Use commas to separate session names.</small></label>
           <label>Public browser data origins<input id="generic-read-origins" placeholder="https://api.example.com"><small>Comma-separated HTTPS origins for public GET/HEAD data used by the page.</small></label>
-          <label class="checkbox-label"><input id="generic-submit" type="checkbox">Allow reviewed form submissions</label>
-          <details class="span-2 generic-advanced">
-            <summary>Test data and connections</summary>
-            <div class="form-grid">
               <label class="span-2">Synthetic test data (JSON)<textarea id="generic-data" rows="3">{}</textarea></label>
               <label class="span-2">Account references (JSON)<textarea id="generic-credentials" rows="3" placeholder='{"default":{"username":"QA_BROWSER_TEST_USER","password":"QA_BROWSER_TEST_PASSWORD"}}'></textarea><small>Enter local environment variable names. Keep account values in the dashboard process environment.</small></label>
-            </div>
-          </details>
-          <label class="span-2">Reviewed browser plan (JSON)<textarea id="generic-plan" rows="10" spellcheck="false" placeholder="Draft a plan or paste a reviewed plan here"></textarea><small>Review action triggers, real prerequisites and requirement mappings before approval. Use one observable expected result per line.</small></label>
-          <div class="form-actions span-2 generic-plan-actions"><button id="generic-import" type="button" class="button secondary">Use inputs from plan</button><button id="generic-draft" type="button" class="button secondary">Draft plan</button></div>
-          <label class="span-2 checkbox-label"><input id="generic-approved" type="checkbox">I reviewed this plan and connection settings</label>
-        </div>
-      </section>
-      <section class="panel form-section" id="api-checks-section">
-        <div class="form-section-title"><span class="section-icon blue" data-icon="code"></span><div><h2>API endpoint checks</h2><p>Add read-only GET checks for your test website. Results appear under API Explorer.</p></div></div>
+</div>
+            </details>
+            <details id="api-checks-section"><summary>API &amp; database checks<small id="api-summary"></small></summary>
+              <p>Read-only GET checks run against the test website.</p>
         <div id="api-checks"></div>
         <button id="add-api-check" type="button" class="button secondary">Add API endpoint</button>
         <template id="api-check-template">
@@ -87,10 +104,23 @@
             <label class="span-2">Additional verification settings (JSON)<textarea id="generic-verification" rows="3"></textarea><small>Use for database checks, resource cleanup, replay or source verification.</small></label>
           </div>
         </details>
-      </section>
-      <section class="panel form-section" id="model-section"><div class="form-section-title"><span class="section-icon violet" data-icon="spark"></span><div><h2>Model & credentials</h2><p>Choose the model for this project.</p></div></div><div class="form-grid"><label>Provider<select name="llm_provider"><option value="groq">Groq</option><option value="openai">OpenAI</option></select></label><label>Model<input name="llm_model" required></label><label class="span-2">API key<input name="llm_api_key" data-secret type="password" autocomplete="new-password" placeholder="Enter a new key to replace the current one"><small data-secret-status="llm_api_key"></small></label><label>Base URL <span class="optional">optional</span><input name="llm_base_url" type="url" placeholder="Use provider default"></label><label>Reasoning effort<input name="llm_reasoning_effort" placeholder="none"></label></div><div class="scope-note"><span data-icon="lock"></span><p>Saved credentials are encrypted for your Windows account. Existing secrets stay configured when fields are left blank.</p></div></section>
-      <section class="panel form-section" id="limits-section"><div class="form-section-title"><span class="section-icon" data-icon="sliders"></span><div><h2>Execution limits</h2><p>Keep each run bounded and predictable.</p></div></div><div class="form-grid three"><label>Maximum actions<input name="max_actions" type="number" min="1" max="500" required></label><label>Time limit (seconds)<input name="max_seconds" type="number" min="10" max="7200" required></label><label>Model token budget<input name="max_model_tokens" type="number" min="1000" max="1000000" required></label></div><label class="checkbox-label"><input name="browser_headless" type="checkbox">Keep the desktop browser hidden<span class="secondary-text">Live browser remains available in the workspace.</span></label></section>
-      <div class="form-actions"><span id="save-status" role="status" class="secondary-text">Changes apply to the next run</span><button type="button" id="validate-project" class="button secondary">Verify connections</button><button id="save-project" type="submit" class="button secondary"><span data-icon="save"></span>Save project</button><button id="settings-start" type="button" class="button primary">Save and start</button></div></div></div></form>
+
+            </details>
+            <details id="model-section"><summary>Model &amp; credentials<small id="model-summary"></small></summary>
+              <div class="form-grid"><label>Provider<select name="llm_provider"><option value="groq">Groq</option><option value="openai">OpenAI</option></select></label><label>Model<input name="llm_model" required></label><label class="span-2">API key<input name="llm_api_key" data-secret type="password" autocomplete="new-password" placeholder="Enter a new key to replace the current one"><small data-secret-status="llm_api_key"></small></label><label>Base URL <span class="optional">optional</span><input name="llm_base_url" type="url" placeholder="Use provider default"></label><label>Reasoning effort<input name="llm_reasoning_effort" placeholder="none"></label></div><div class="scope-note"><span data-icon="lock"></span><p>Saved credentials are encrypted for your Windows account. Existing secrets stay configured when fields are left blank.</p></div>
+            </details>
+            <details id="limits-section"><summary>Execution limits<small id="limits-summary"></small></summary>
+              <div class="form-grid three"><label>Maximum actions<input name="max_actions" type="number" min="1" max="500" required></label><label>Time limit (seconds)<input name="max_seconds" type="number" min="10" max="7200" required></label><label>Model token budget<input name="max_model_tokens" type="number" min="1000" max="1000000" required></label></div><label class="checkbox-label"><input name="browser_headless" type="checkbox">Keep the desktop browser hidden<span class="secondary-text">Live browser remains available in the workspace.</span></label>
+            </details>
+          </div>
+        </div>
+        <div class="form-actions">
+          <span id="save-status" role="status" class="secondary-text"></span>
+          <button type="button" id="validate-project" class="button secondary">Verify connections</button>
+          <button id="save-project" type="submit" class="button secondary">Save project</button>
+          <button id="settings-start" type="button" class="button primary" disabled>Save and start</button>
+        </div>
+      </form>
     </section>
 
     <section id="history-view" class="view" hidden><div class="page-heading"><div><div class="eyebrow">EXECUTION HISTORY</div><h1>Every run. Every finding.</h1><p>Review outcomes, inspect evidence, and pick up where you left off.</p></div><button id="refresh-runs" class="button secondary"><span data-icon="refresh"></span>Refresh</button></div><section class="panel"><div class="panel-heading"><h2>Test runs</h2><span id="history-total" class="secondary-text"></span></div><div class="table-scroll"><table class="history-table"><thead><tr><th>Run</th><th>Started</th><th>Execution</th><th>Results</th><th></th></tr></thead><tbody id="history-body"></tbody></table></div></section></section>

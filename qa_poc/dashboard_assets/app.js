@@ -30,11 +30,17 @@ const projectForm = $('project-form');
 const approved = $('generic-approved');
 const apiChecks = $('api-checks');
 let verificationOrder = [];
+function revealField(field) {
+  for (let node = field.parentElement; node; node = node.parentElement) {
+    if (node.tagName === 'DETAILS') node.open = true;
+  }
+}
+projectForm.addEventListener('invalid', event => revealField(event.target), true);
 const projectJson = (id, fallback = null) => {
   const value = $(id).value.trim();
   if (!value) return fallback;
   try { return JSON.parse(value); }
-  catch { throw Error(`Use valid JSON in ${$(id).closest('label').firstChild.textContent.trim()}.`); }
+  catch { revealField($(id)); $(id).focus(); throw Error(`Use valid JSON in ${$(id).closest('label').firstChild.textContent.trim()}.`); }
 };
 function fillRequest(request) {
   $('generic-objective').value = request?.objective.description || '';
@@ -131,6 +137,74 @@ apiChecks.addEventListener('click', event => {
   $('add-api-check').focus();
   apiChecks.dispatchEvent(new Event('input', {bubbles:true}));
 });
+function suggestedName() {
+  try { return new URL(projectForm.elements.app_url.value).hostname.slice(0, 100); }
+  catch { return ''; }
+}
+
+function renderPlan() {
+  const raw = $('generic-plan').value.trim();
+  const preview = $('plan-preview');
+  preview.replaceChildren();
+  let plan;
+  try { plan = JSON.parse(raw); } catch { plan = null; }
+  const valid = Array.isArray(plan?.steps) && plan.steps.length > 0 &&
+    plan.steps.every(step => step?.goal && Array.isArray(step.actions));
+  approved.disabled = !valid;
+  if (!valid) approved.checked = false;
+  $('approval-row').hidden = !valid;
+  $('draft-label').textContent = raw ? 'Redraft plan' : 'Draft plan';
+  $('review-status').textContent = valid ? plan.steps.length + (plan.steps.length === 1 ? ' step to review' : ' steps to review') :
+    raw ? 'Check the plan JSON before approving.' : 'No plan yet';
+  if (!valid) {
+    preview.textContent = raw ? 'Open the editor to correct or replace the plan.' :
+      'Draft a plan from your website and expected results, or import an existing plan below.';
+    return;
+  }
+  const list = document.createElement('ol');
+  for (const step of plan.steps) {
+    const item = document.createElement('li');
+    const goal = document.createElement('strong');
+    goal.textContent = step.goal;
+    const result = document.createElement('p');
+    result.textContent = [title(step.field || 'visible_text'), (step.match || 'contains').replaceAll('_', ' '),
+      typeof step.expected === 'string' ? step.expected : JSON.stringify(step.expected)].join(' ');
+    const permissions = document.createElement('small');
+    permissions.textContent = 'Allowed actions · ' + step.actions.join(', ');
+    item.append(goal, result, permissions);
+    const {goal: ignored, expected, field, match, actions, ...rules} = step;
+    const detail = document.createElement('details');
+    const summary = document.createElement('summary');
+    summary.textContent = 'Step settings · ' + (step.id || 'unnamed') + (step.needs_login ? ' · Sign-in required' : '');
+    const code = document.createElement('pre');
+    code.textContent = JSON.stringify(rules, null, 2);
+    detail.append(summary, code);
+    item.append(detail);
+    list.append(item);
+  }
+  preview.append(list);
+}
+
+function summarizeSettings() {
+  const fields = projectForm.elements;
+  const name = suggestedName();
+  fields.name.placeholder = name || 'Defaults to the website hostname';
+  const strategy = fields.mode.selectedOptions[0]?.textContent || '';
+  $('strategy-summary').textContent = [fields.name.value.trim() || name, strategy].filter(Boolean).join(' · ');
+  const sessions = $('generic-sessions').value;
+  const extras = [$('generic-credentials').value.trim() && 'Account references',
+    $('generic-data').value.trim() !== '{}' && 'Test data', $('generic-read-origins').value.trim() && 'External reads'];
+  $('session-summary').textContent = [sessions, ...extras].filter(Boolean).join(' · ');
+  const advanced = ['api-token-ref','api-default-session','api-openapi-path','generic-verification'].some(id => $(id).value.trim());
+  const count = apiChecks.children.length;
+  $('api-summary').textContent = [count && count + ' GET', advanced && 'Advanced settings'].filter(Boolean).join(' · ') || 'None';
+  $('model-summary').textContent = fields.llm_provider.selectedOptions[0]?.textContent + ' · ' + fields.llm_model.value;
+  $('limits-summary').textContent = fields.max_actions.value + ' actions · ' + fields.max_seconds.value + ' s · ' +
+    format(fields.max_model_tokens.value) + ' tokens';
+  $('run-summary').textContent = [strategy, $('generic-submit').checked ? 'Form submissions allowed' : 'No form submissions',
+    count && count + ' API checks', advanced && 'Advanced checks configured', ...extras].filter(Boolean).join(' · ');
+}
+
 function showStrategy() {
   const mode = projectForm.elements.mode.value;
   $('strategy-fixed').hidden = mode !== 'fixed';
@@ -157,6 +231,9 @@ function fillForm(project) {
   $('generic-credentials').value = Object.keys(project.browser_credentials || {}).length ?
     JSON.stringify(project.browser_credentials, null, 2) : '';
   fillVerification(project.browser_verification);
+  projectForm.querySelectorAll('details[open]').forEach(node => node.open = false);
+  renderPlan();
+  summarizeSettings();
   approved.checked = false;
   const flags = project.secrets_configured || state.inherited;
   document.querySelectorAll('[data-secret-status]').forEach(node => {
@@ -173,9 +250,14 @@ function selectProject(id) {
   updateProjects();
   localStorage.setItem('qa-project', state.projectId || '');
 }
-$('project-picker').addEventListener('change',e=>selectProject(e.target.value));$('new-project').addEventListener('click',()=>{selectProject(null);showView('setup');$('project-form').elements.name.focus();});
+$('project-picker').addEventListener('change',e=>selectProject(e.target.value));$('new-project').addEventListener('click',()=>{selectProject(null);showView('setup');projectForm.elements.app_url.focus();});
 projectForm.addEventListener('input', event => {
   if (event.target === approved) { updateControls(); return; }
+  if (event.target === $('generic-plan')) renderPlan();
+  else if ($('generic-plan').value.trim() && event.target.matches('[name=app_url],#generic-objective,#generic-expected,#generic-sessions,#generic-submit,#generic-read-origins,#generic-data')) {
+    $('review-status').textContent = 'Inputs changed. Redraft or update the plan to match.';
+  }
+  summarizeSettings();
   state.formDirty = true;
   approved.checked = false;
   $('save-status').textContent = 'Unsaved changes';
@@ -216,6 +298,7 @@ async function saveProject({omitPlan = false} = {}) {
     body.browser_verification = verificationProfile();
   }
   const path = '/api/projects' + (state.projectId ? '/' + state.projectId : '');
+  if (!body.name.trim()) body.name = suggestedName();
   const keepApproval = Boolean(body.browser_plan && approved.checked);
   projectForm.inert = true;
   let project;
@@ -246,14 +329,20 @@ $('generic-import').addEventListener('click', () => {
   } catch (error) { notify(error.message, true); }
 });
 $('generic-draft').addEventListener('click', () => projectAction(async () => {
+  $('draft-label').textContent = 'Drafting…';
   const previous = $('generic-plan').value;
   try {
     const project = await saveProject({omitPlan:true});
     const draft = await api(`/api/projects/${project.id}/draft`, 'POST', {});
     $('generic-plan').value = JSON.stringify(draft, null, 2);
     await saveProject();
+    $('browser-objective-section').scrollIntoView({block:'nearest'});
     notify('Draft saved. Review the plan and approve it before starting.');
   } catch (error) {
+    if (/key|credential/i.test(error.message)) {
+      $('model-section').open = true;
+      projectForm.elements.llm_api_key.focus();
+    }
     if (!$('generic-plan').value) $('generic-plan').value = previous;
     $('generic-plan').dispatchEvent(new Event('input', {bubbles:true}));
     notify(error.message, true);
@@ -273,12 +362,13 @@ function updateControls() {
   const anyActive = Boolean(state.currentRunId);
   $('start-run').disabled = anyActive || state.busy;
   $('start-run').title = needsSave() ? 'Save your project settings before starting' : '';
-  $('settings-start').disabled = anyActive || state.busy;
+  $('settings-start').disabled = anyActive || state.busy || approved.disabled || !approved.checked;
   $('settings-start').textContent = needsSave() ? 'Save and start' : 'Start run';
   for (const id of ['project-picker', 'new-project', 'save-project', 'validate-project']) {
     $(id).disabled = state.busy;
   }
   $('generic-draft').disabled = state.busy;
+  if (!state.busy) $('draft-label').textContent = $('generic-plan').value.trim() ? 'Redraft plan' : 'Draft plan';
   $('stop-run').disabled = !anyActive || state.busy || state.snapshot?.status === 'STOPPING';
   $('show-report').disabled = !state.snapshot?.report_available;
 }

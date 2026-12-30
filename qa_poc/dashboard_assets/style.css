@@ -39,3 +39,62 @@ body{font-size:16px}.page-heading p{font-size:16px}.button{font-size:14px}.butto
 .report-content .source-card pre { white-space: pre; word-break: normal; }
 .source-row { display: inline-grid; grid-template-columns: 5ch auto; gap: 1ch; }
 .source-number { color: #9bb7c6; border-right: 1px solid #526c79; padding-right: 0.7ch; text-align: right; user-select: none; }
+
+/* Settings use the existing project form and submit the same reviewed inputs. */
+.settings-layout {
+  display:grid; grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);
+  gap:18px; align-items:start; margin-bottom:18px; grid-template-rows:max-content 1fr;
+}
+.settings-layout > * { min-width:0; }
+#browser-objective-section { grid-column:2; grid-row:1 / span 2; }
+.settings-options { grid-column:1; }
+.settings-layout .form-section-title { margin-bottom:18px; }
+.settings-layout .form-grid { gap:15px; }
+.settings-layout .span-2 { grid-column:1 / -1; }
+.settings-layout .form-grid small,.draft-row small { font-size:12px; line-height:1.45; color:#607687; }
+.settings-layout .checkbox-label { flex-direction:row; flex-wrap:nowrap; align-items:center; color:#415c6d; line-height:1.5; }
+.settings-layout .checkbox-label input { width:auto; flex-shrink:0; }
+.settings-layout label[hidden] { display:none; }
+.settings-layout textarea { resize:vertical; }
+.settings-layout input,.settings-layout select,.settings-layout textarea { scroll-margin-bottom:110px; }
+.settings-layout summary { cursor:pointer; font-weight:550; font-size:13px; line-height:1.5; color:#385566; }
+.settings-options > details { padding:0 21px; }
+.settings-options > details + details { border-top:1px solid var(--border); }
+.settings-options > details > summary { padding:15px 0; }
+.settings-options summary small { display:block; margin:3px 0 0 16px; color:#637987; font-size:12px; font-weight:400; overflow-wrap:anywhere; }
+.settings-options > details[open] { padding-bottom:20px; }
+.settings-options > details[open] > summary,.plan-editor summary { color:var(--green); }
+.settings-options .form-grid.three { grid-template-columns:repeat(auto-fit,minmax(110px,1fr)); }
+.settings-options .form-grid label,.settings-options fieldset { min-width:0; }
+.settings-options .form-grid label { overflow-wrap:anywhere; }
+.settings-options #add-api-check { margin-top:12px; }
+.draft-row { display:flex; gap:14px; align-items:center; margin-top:18px; }
+.draft-row button { flex:none; }
+#plan-preview { color:#536c7c; font-size:13px; line-height:1.55; overflow-wrap:anywhere; }
+#plan-preview:empty { display:none; }
+#plan-preview ol { list-style:none; counter-reset:step; margin:0; padding:0; }
+#plan-preview li { position:relative; padding:0 0 15px 34px; counter-increment:step; }
+#plan-preview li:before {
+  content:counter(step); position:absolute; left:0; top:0; color:var(--green);
+  background:var(--green-light); font-weight:650; width:24px; line-height:24px;
+  border-radius:50%; text-align:center;
+}
+#plan-preview strong { color:var(--ink); }
+#plan-preview p { margin:4px 0; font-size:13px; color:#435f70; }
+#plan-preview small,#plan-preview summary { font-size:12px; }
+#plan-preview summary { margin-top:5px; }
+#plan-preview pre { white-space:pre-wrap; font-size:12px; }
+.plan-editor { border-top:1px solid var(--border); padding-top:14px; margin-top:12px; }
+.plan-editor .form-grid { margin:12px 0; }
+#run-summary { background:var(--paper); padding:12px; border-radius:6px; font-size:12px; line-height:1.6; color:#455f70; margin-top:16px; }
+#project-form .form-actions { flex-wrap:wrap; }
+@media(max-width:1100px) {
+  .settings-layout { grid-template-columns:minmax(0,1fr); grid-template-rows:auto; }
+  #browser-objective-section { grid-column:1; grid-row:auto; }
+}
+@media(max-width:600px) {
+  .draft-row { align-items:start; flex-direction:column; gap:8px; }
+  #project-form .form-actions { position:static; gap:8px; }
+  #project-form .form-actions button { flex:1 1 auto; }
+  .settings-layout .form-grid { grid-template-columns:minmax(0,1fr); }
+}

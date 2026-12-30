@@ -10,9 +10,12 @@ Open **http://127.0.0.1:8080**. Use `--port 8081` to select another port. Start 
 
 ## Start a project
 
-In **Project settings**, select the website execution strategy. Fixed regression requires a reviewed action list. Random and local adaptive execution can use imported plans without a model key. Use **Save and start** to save new or edited settings and launch the run. You can also select **Save project** on its own and start later. If you select **Start run** in the workspace with unsaved settings, the dashboard opens Project settings.
+1. In **Project settings**, enter the website URL, describe what the tester should do and list one observable result per line. The website hostname becomes the project name unless you choose another name.
+2. Enable **Allow reviewed form submissions** only if the workflow needs it, including sign-in. For authenticated workflows, expand **Accounts & test data** and enter account references using environment variable names. The dashboard resolves them from the process environment or the ignored `.env` file.
+3. Select **Draft plan** to save the inputs and request a plan from the configured model. To use an existing plan, expand **Import or edit plan (JSON)**, paste it and select **Use inputs from plan**.
+4. Review the expected results, permitted actions, step settings and connections. Check the approval box and select **Start run** or **Save and start**. Editing the configuration clears approval. **Save project** stores the configuration without starting a run.
 
-For a generic website, enter its URL, objective, expected outcomes, and any optional test data. Draft a plan or paste a reviewed one, then check **I reviewed this plan and connection settings**. Editing the settings clears the approval, so check it again before starting. For workflows that sign in, add the test account's environment variable names under **Test data and connections**. The dashboard can read account aliases from its environment or from the repository's ignored `.env` file.
+Expand **Project name & strategy** to switch execution modes. Fixed regression requires a reviewed action list. Fixed, random and local adaptive execution can use imported plans without a model key. Model selection, API and database verification, and execution limits remain available in the expandable sections.
 
 ### Review dynamic browser steps
 

@@ -293,3 +293,85 @@ def test_dashboard_full_stack_verification_and_cleanup(tmp_path, monkeypatch):
             assert counts == {"post": 1, "delete": 1} and unrelated() is not None and owned() is None
     finally:
         engine.dispose()
+
+
+@pytest.mark.skipif(os.getenv("QA_INTEGRATION") != "1", reason="Requires Chromium")
+def test_settings_draft_review_and_advanced_round_trip(tmp_path, monkeypatch):
+    from urllib.parse import urlsplit
+
+    from playwright.sync_api import expect, sync_playwright
+    from qa_poc.dashboard import Project
+
+    cfg = config(tmp_path)
+    monkeypatch.setenv("PLAYWRIGHT_BROWSERS_PATH", str(cfg.browsers_path))
+    saved = []
+    drafts = []
+    with TestClient(create_app(cfg, tmp_path / "control")) as client, sync_playwright() as pw:
+        browser = pw.chromium.launch(channel="chromium")
+        page = browser.new_page()
+        page.set_default_timeout(5000)
+        errors = []
+        page.on("pageerror", lambda error: errors.append(str(error)))
+
+        def dashboard(route):
+            request = route.request
+            path = urlsplit(request.url).path
+            if request.method == "GET":
+                response = client.get(path)
+                return route.fulfill(status=response.status_code, body=response.content,
+                                     content_type=response.headers.get("content-type", "text/plain"))
+            if path.endswith("/draft"):
+                drafts.append(path)
+                return route.fulfill(json={"request": saved[-1]["browser_request"], "steps": [
+                    {"id": "catalog", "goal": "Inspect <b>catalog</b>", "expected": "Notebook",
+                     "actions": ["check"]}]})
+            assert path in {"/api/projects", "/api/projects/project_one"}
+            project = Project.model_validate(request.post_data_json)
+            saved.append(project.model_dump(mode="json"))
+            return route.fulfill(json={**saved[-1], "id": "project_one", "review_token": "test",
+                                       "secrets_configured": {"llm_api_key": True}})
+
+        page.route("http://127.0.0.1:8080/**", dashboard)
+        page.goto("http://127.0.0.1:8080/browser-workspace")
+        expect(page.locator("#project-form :required:visible")).to_have_count(3)
+        page.fill("[name=app_url]", "https://shop.example.test/catalog")
+        page.fill("#generic-objective", "Check the catalog")
+        page.fill("#generic-expected", "Notebook")
+        page.click("#generic-draft")
+        expect(page.locator("#plan-preview strong")).to_have_text("Inspect <b>catalog</b>")
+        expect(page.locator("#plan-preview b")).to_have_count(0)
+        expect(page.locator("#save-status")).to_have_text("Project saved")
+        assert len(saved) == 2 and len(drafts) == 1
+        assert saved[1]["name"] == "shop.example.test"
+        assert saved[1]["browser_plan"]["request"] == saved[0]["browser_request"]
+        assert not saved[1]["browser_request"]["allow_submit"]
+        for field in ["browser_headless", "llm_model", "max_actions", "max_seconds", "max_model_tokens"]:
+            assert saved[1][field] == getattr(cfg, field)
+        expect(page.locator("#settings-start")).to_be_disabled()
+        page.check("#generic-approved")
+        expect(page.locator("#settings-start")).to_be_enabled()
+        page.click("#strategy-section > summary")
+        page.select_option("[name=mode]", "random")
+        expect(page.locator("#settings-start")).to_be_disabled()
+        page.fill("[name=seed]", "31")
+        page.fill("[name=name]", "Catalog QA")
+        page.click("#limits-section > summary")
+        page.fill("[name=max_actions]", "42")
+        page.click("#api-checks-section > summary")
+        page.click("#add-api-check")
+        page.fill("[data-api-field=path]", "/health")
+        page.click("#save-project")
+        expect(page.locator("#save-status")).to_have_text("Project saved")
+        assert saved[-1]["mode"] == "random" and saved[-1]["seed"] == 31
+        assert saved[-1]["name"] == "Catalog QA" and saved[-1]["max_actions"] == 42
+        assert saved[-1]["browser_verification"]["checks"][0]["path"] == "/health"
+        assert saved[-1]["browser_plan"] == saved[1]["browser_plan"]
+        page.click("#save-project")
+        expect(page.locator("#save-project")).to_be_enabled()
+        assert len(saved) == 4 and saved[-1] == saved[-2]
+        page.set_viewport_size({"width": 390, "height": 844})
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        page.click("#new-project")
+        expect(page.locator("[name=app_url]")).to_be_focused()
+        assert not errors
+        browser.close()
