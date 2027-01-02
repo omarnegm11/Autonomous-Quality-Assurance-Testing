@@ -76,6 +76,7 @@ class Blackboard(BaseModel):
     action_history: list[dict[str, Any]] = Field(default_factory=list)
     pending_checks: list[str] = Field(default_factory=list)
     reservations: dict[str, str] = Field(default_factory=dict)
+    run_owned_ids: list[str] = Field(default_factory=list, exclude_if=lambda value: not value)
     failures: list[str] = Field(default_factory=list)
     diagnoses: dict[str, dict[str, Any]] = Field(default_factory=dict)
     agent_reviews: dict[str, dict[str, Any]] = Field(default_factory=dict)

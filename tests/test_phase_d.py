@@ -65,7 +65,7 @@ def test_source_binding_rejects_version_mismatch_and_changed_file(tmp_path):
 
 
 @contextmanager
-def application(kind, engine, deployment, *, receipt=False, drop_write=False):
+def application(kind, engine, deployment, *, receipt=False, drop_write=False, status_page=None):
     catalog = kind == "catalog"
     table = "phase_d_" + uuid4().hex[:12]
     id_column = "copy_id" if catalog else "ticket"
@@ -120,7 +120,7 @@ def application(kind, engine, deployment, *, receipt=False, drop_write=False):
             elif receipt and path == "/receipt":
                 self.reply(200, f"Request saved: {identifier}" if row(identifier) else "Request missing")
             elif path == "/status":
-                self.reply(200, CATALOG_BANNER if catalog else DISPATCH_BANNER)
+                self.reply(200, status_page if status_page is not None else CATALOG_BANNER if catalog else DISPATCH_BANNER)
             elif path == "/create":
                 tag = '<label>Test reference<input name="marker"></label>' if catalog else '<label for="rid">Test reference</label><input id="rid" name="marker">'
                 self.reply(200, f'<form method="post" action="{post_path}">{tag}<button>Save test request</button></form>')
@@ -212,9 +212,16 @@ def test_independent_api_db_source_replay_and_cleanup(tmp_path, monkeypatch, kin
     root = tmp_path / "source"
     version = source_bundle(root, kind)
     try:
-        with application(kind, engine, version) as (url, profile, counts, unrelated, owned):
+        with application(kind, engine, version, receipt=True) as (url, profile, counts, unrelated, owned):
             profile["source"] = {"root": str(root), "version_path": "/version",
                                  "manifest_sha256": version["manifest_sha256"], "hints": {"service": "ui"}}
+            api_check, db_check, *_ = profile["checks"]
+            expected_id = 12 if kind == "catalog" else "box-A3"
+            profile["checks"].extend([
+                {**api_check, "id": "api_id", "field": [profile["resources"]["id_field"]], "expected": expected_id},
+                {**db_check, "id": "db_id", "column": db_check["key_column"], "expected": expected_id,
+                 "depends_on": ["api_id"]},
+            ])
             workflow = plan(url, [
                 step("service", "Service is available", ["click"]),
                 step("created", "Request saved", ["navigate", "click", "fill", "submit"]),
@@ -240,12 +247,34 @@ def test_independent_api_db_source_replay_and_cleanup(tmp_path, monkeypatch, kin
             assert (folder / "replay_actions.jsonl").is_file()
             ledger = json.loads((folder / "resource_tracking.json").read_text())
             assert ledger["authorized_business_attempts"] == 1 and len(ledger["owned_ids"]) == 1
+            entity_id, = ledger["owned_ids"]
+            assert f"Request saved: {entity_id}" in checks["created"]["actual"]
+            assert checks["api_id"]["actual"]["value"] == checks["db_id"]["actual"] == expected_id
+            for rule in ("api_value", "db_value", "api_id", "db_id"):
+                evidence = json.loads((folder / checks[rule]["evidence_refs"][0]).read_text())
+                assert evidence["run_owned_id"] == entity_id
+            reservations = [json.loads(line) for line in (folder / "action_reservations.jsonl").read_text().splitlines()]
+            assert reservations
+            for acquired, released in zip(reservations[::2], reservations[1::2], strict=True):
+                assert acquired["state"] == "reserved" and released["state"] == "released"
+                assert acquired["action_id"] == released["action_id"]
+            shared = json.loads((folder / "shared_state.json").read_text())
+            assert shared["reservations"] == {} and shared["run_owned_ids"] == [entity_id]
+            decisions = [json.loads(line) for line in (folder / "specialist_decisions.jsonl").read_text().splitlines()]
+            assert all(row["source"] == "deterministic" for row in decisions if row["check_id"] in {"api_value", "db_value"})
             assert report["cleanup"]["application_data"]["outcome"] == "REMOVED"
             assert counts == {"post": 1, "delete": 1}
             assert unrelated() is not None and owned() is None
             with verifier.connect() as conn, pytest.raises(SQLAlchemyError):
                 table = profile["checks"][1]["table"]
                 conn.execute(text(f'DELETE FROM "{table}" WHERE false'))
+        with application(kind, engine, {}, status_page="<h1>Service is available</h1>") as reset:
+            reset_url, _, reset_counts, unrelated, owned = reset
+            assert unrelated() is not None and owned() is None
+            targeted = plan(reset_url, [step("service", "Service is available", ["click"])])
+            result, _ = run_reviewed_workflow(config(tmp_path), targeted,
+                chooser=Script([action("click", "Service status"), action("check")]))
+            assert result["assertions"][0]["outcome"] == "PASS" and not reset_counts
     finally:
         engine.dispose()
         verifier.dispose()
@@ -266,12 +295,16 @@ def test_uncertain_business_submission_is_reconciled_without_repeating_post(tmp_
             workflow = plan(url, [step("created", "Request saved", ["click", "fill", "submit"])])
             actions = Script([action("click", "Open request"), action("fill", "Test reference", data_key="marker"),
                               action("submit", "Save test request")])
-            report, _ = run_reviewed_workflow(config(tmp_path), workflow, chooser=actions,
+            report, folder = run_reviewed_workflow(config(tmp_path), workflow, chooser=actions,
                 verification=VerificationProfile.model_validate({"resources": profile["resources"]}))
             assert report["assertions"][0]["outcome"] == "INCONCLUSIVE"
             assert report["cleanup"]["application_data"]["removal_verified"]
             assert counts == {"post": 1, "delete": 1}
             assert unrelated() is not None and owned() is None
+            assert json.loads((folder / "shared_state.json").read_text())["reservations"] == {}
+            events = [json.loads(line) for line in (folder / "action_reservations.jsonl").read_text().splitlines()]
+            assert [event["state"] for event in events[-2:]] == ["reserved", "released"]
+            assert events[-2]["action_id"] == events[-1]["action_id"]
     finally:
         engine.dispose()
 

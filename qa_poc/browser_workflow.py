@@ -1,5 +1,6 @@
 """Model-assisted review and execution of functional browser plans."""
 import json
+from contextlib import contextmanager
 import os
 import time
 from pathlib import Path
@@ -177,10 +178,11 @@ def draft_workflow(cfg, request, output: Path | None = None, *, trace_path: Path
 
 
 class ModelActions:
-    def __init__(self, cfg, layout=None):
+    def __init__(self, cfg, layout=None, *, operator_prompt=OPERATOR):
         self.model = None
         self.cfg = cfg
         self.layout = layout
+        self.operator_prompt = operator_prompt
         self.recent = []
 
     def with_context(self, role, context):
@@ -210,7 +212,7 @@ class ModelActions:
         board = browser.board
         if board.budgets["model_tokens"] + estimate > self.cfg.max_model_tokens:
             raise BudgetExpired("Model token budget exhausted", code="model_budget_exhausted")
-        response = invoke_with_backoff(self.model, [SystemMessage(content=OPERATOR),
+        response = invoke_with_backoff(self.model, [SystemMessage(content=self.operator_prompt),
                                        HumanMessage(content=encoded)], self.cfg, browser, role)
         raw = response["raw"]
         usage = raw.usage_metadata or {}
@@ -307,6 +309,21 @@ def _event(browser, role, step, action_id, name, ok, reason, ref, call_id=None, 
 
 def _matches(step, value):
     return matches(step.expected, value, step.match)
+
+
+@contextmanager
+def reserve_action(browser, role, step, action_id):
+    reservations = browser.board.reservations
+    if step.session in reservations:
+        raise ValueError("The browser session already has a reserved action")
+    event = {"role": role, "check_id": step.id, "action_id": action_id, "session": session_proof(step.session)}
+    reservations[step.session] = action_id
+    try:
+        browser.store.append("action_reservations.jsonl", {**event, "state": "reserved"})
+        yield
+    finally:
+        del reservations[step.session]
+        browser.store.append("action_reservations.jsonl", {**event, "state": "released"})
 
 
 def _model_rationale(action, control, step, payload, prerequisites):
@@ -576,12 +593,13 @@ def execute_step(browser, plan, step, chooser):
             if control else None), "action_id": action_id, "session": session_proof(step.session),
             "data_key": action.data_key}
         try:
-            if action.action == "wait" and step.gate:
-                browser.perform(action, plan.request.objective.test_data,
-                                step.gate.value, step.gate.field, step.gate.match)
-                waited = True
-            else:
-                browser.perform(action, plan.request.objective.test_data, step.expected, step.field, step.match)
+            with reserve_action(browser, role, step, action_id):
+                if action.action == "wait" and step.gate:
+                    browser.perform(action, plan.request.objective.test_data,
+                                    step.gate.value, step.gate.field, step.gate.match)
+                    waited = True
+                else:
+                    browser.perform(action, plan.request.objective.test_data, step.expected, step.field, step.match)
             if action.action == "submit":
                 # Late valid submissions need a fresh observation window for their result.
                 previous = None
@@ -669,7 +687,8 @@ def execute_workflow(browser, plan, chooser):
 
 
 def run_reviewed_workflow(cfg: ModelBrowserSettings, plan: ReviewedWorkflow, *, credentials=None, chooser=None,
-                          verification=None, run_id=None, selection_label=None, live_stream_dir=None, agent_layout=None):
+                          verification=None, run_id=None, selection_label=None, live_stream_dir=None, agent_layout=None,
+                          operator_prompt=OPERATOR):
     credentials = credentials or {}
     unknown = set(credentials) - set(plan.request.sessions)
     if unknown:
@@ -677,7 +696,10 @@ def run_reviewed_workflow(cfg: ModelBrowserSettings, plan: ReviewedWorkflow, *, 
     assertions = compile_reviewed_plan(plan, verification)
     live = chooser is None
     if live:
-        chooser = ModelActions(cfg, agent_layout) if agent_layout else ModelActions(cfg)
+        if operator_prompt != OPERATOR:
+            chooser = ModelActions(cfg, agent_layout, operator_prompt=operator_prompt)
+        else:
+            chooser = ModelActions(cfg, agent_layout) if agent_layout else ModelActions(cfg)
     board = Blackboard(run_id=run_id or "run_" + uuid4().hex[:12],
                        mode="browser_llm" if live else selection_label or "browser_scripted",
                        target=plan.request.target)

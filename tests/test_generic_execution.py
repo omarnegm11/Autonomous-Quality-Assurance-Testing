@@ -118,6 +118,21 @@ def test_adaptive_ignores_disabled_controls_and_uses_fresh_references():
     assert chooser.choose(None, "ui_explorer", payload)[0].action == "check"
 
 
+def test_adaptive_label_overlap_comparison_changes_only_the_label_score():
+    from qa_poc.experiments import AdaptiveChooser
+
+    controls = [{"label": label, "role": "link", "input_type": "", "ref": label, "disabled": False}
+                for label in ("Help", "Catalog records")]
+    payload = {"step_id": "records", "step": "Open catalog records", "observation": {"controls": controls},
+               "actions": ["click"], "data_keys": []}
+    enabled, enabled_rows, enabled_count = AdaptiveChooser().choose_ranked(payload)
+    disabled, disabled_rows, disabled_count = AdaptiveChooser(label_overlap=False).choose_ranked(payload)
+    assert enabled_count == disabled_count == 2
+    assert enabled.ref == "Catalog records" and disabled.ref == "Help"
+    assert {row.control_ref: row.score for row in enabled_rows} == {"Catalog records": 62, "Help": 60}
+    assert {row.control_ref: row.score for row in disabled_rows} == {"Catalog records": 60, "Help": 60}
+
+
 @pytest.mark.skipif(os.getenv("QA_INTEGRATION") != "1", reason="Requires Chromium")
 def test_adaptive_run_writes_ranked_actions_and_observation_gate(tmp_path):
     with functional_site("library") as (url, _, _):

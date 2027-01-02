@@ -45,6 +45,24 @@ The 66-slot matrix covered ten pinned applications and the changed 2048 build wi
 - Two Chromium fixture variants each produced one reproduced mismatch and one non-reproduction. With a matching deployment revision, the report retained the reviewed hint `status.html:1` and left cause unconfirmed. With a mismatched revision, the report omitted the source location. Incorrect attributions were 0/1 for the matched hint and 0/1 for the rejected mismatched hint. These are fixture checks. Broader localization accuracy is tracked under Core accuracy.
 - Existing isolated Linkding trials cover expired sessions and preservation of unrelated records. The Chromium and PostgreSQL regressions cover interrupted writes, read-only verification, cross-layer evidence and scoped cleanup.
 
+### Cross-layer handoff and reset
+
+- The Catalog and Dispatch fixtures each create a record and show its ID in the browser receipt. The shared run state retains the verified run-owned ID. API and read-only PostgreSQL evidence record the same ID and independently check the returned record and its business value.
+- The runner records when it reserves and releases a browser session for an action. Tests verify balanced entries after successful actions and release after an interrupted write. The decision trace identifies the API and database checks as configured deterministic operations. Live follow-up choices remain attributed to the model when used.
+- Both fixtures replay the public status mismatch in a fresh browser context and verify the deployed source manifest. A fresh fixture table and restored status response pass the targeted browser check. Both write trials remove only the created record and preserve the unrelated record. The reset applies to these fixtures. Whole-catalog deployment reset evidence remains outside this demonstration.
+
+### Matched history, prompt and ranking comparisons
+
+`python -m scripts.decision_comparison <output-dir> --repeat 2` ran 20 trials on 2 January 2027. Each arm used two clean and two changed builds of the local records fixture in fresh Chromium contexts. The model reference used Groq `qwen/qwen3.8-27b`, the specialist layout, the standard prompt, and history off. The history arm enabled history only. The prompt arm kept history off and added a sentence about the reviewed reload. The local ranking arm removed only the goal-word overlap score. Each treatment compares with its reference from the same session.
+
+| Treatment | Correct verdicts | Conclusive verdicts | Provider stops | Total time change | Action change | Model token change |
+|---|---:|---:|---:|---:|---:|---:|
+| History on | 4/4 (+0) | 4/4 (+0) | 0/4 (+0) | +32.47 s | +0 | +40 |
+| Reload prompt | 4/4 (+0) | 4/4 (+0) | 0/4 (+0) | +43.37 s | +0 | +136 |
+| Ranking without goal-word overlap | 0/4 (-4) | 0/4 (-4) | 0/4 (+0) | +0.11 s | +12 | +0 |
+
+The model reference had four correct verdicts, 12 actions and 8,104 tokens. The local ranking reference had four correct verdicts, 12 actions and zero tokens. With the overlap score disabled, the adaptive chooser visited Help first and all four runs ended inconclusive. Provider retries affected live timings. The fixture shows a ranking effect and no observed accuracy gain from the history or prompt changes. The results do not establish a whole-catalog improvement. `comparison.json` retains every trial, sample sizes, metric totals, reference values and deltas.
+
 ## Authorization and expired-session follow-up
 
 The next core-accuracy and robustness checks now have executable evidence in `scripts/linkding_authorization.py`. Two repetitions each of clean, injected ownership failure, and restored behavior passed all six evaluator trials on the pinned Linkding application.
@@ -125,9 +143,9 @@ Partial means some evidence exists, but the full requirement has not been demons
 - [ ] **Core accuracy — partial.** Add distinct labeled faults across applications and matching clean builds. Include UI, API, persistence and authorization faults. Report per-build recall, correct localization, replay confirmation, false reports, verified workflow coverage and uncertainty. One changed label cannot establish general accuracy.
 - [x] **Decision strategy.** Reviewed all six unsupported model rationales and expanded regression coverage for incomplete execution, unavailable evidence and mismatches with an unconfirmed cause.
 - [x] **Dynamic adjustments.** Verified observation-driven branching on pinned Linkding and reconciled the same bookmark ID across UI, API and database in two clean and two fresh injected-loss trials.
-- [ ] **Continuous improvement — insufficient evidence.** Compare history enabled and disabled on identical builds with prompts and ranking held constant. Change prompts and ranking separately. Compare every metric to a dated matched prior result with units, sample size and change. The two repetitions did not isolate learning. Groq verified 6/11 then 4/11 expected outcomes including the seeded build.
+- [x] **Continuous improvement.** Ran isolated history, prompt and ranking comparisons with dated matched references and retained all 20 trials. The ranking change affected this fixture. History and prompt changes tied their reference on accuracy.
 - [x] **User interaction.** Verified the saved-project setup, approval, synthetic sign-in and developer report end to end in Chromium.
-- [ ] **Integration and agent communication — partial.** Gitea and Gogs compared repository descriptions across the UI, API and read-only PostgreSQL. Trace a newly created record ID through shared state, show action reservation and release, and demonstrate reset, independent replay, deployed-source verification and targeted confirmation. Distinguish configured checks from model-selected actions.
+- [x] **Integration and agent communication.** Verified the shared record ID, action lifecycle, fresh fixture reset, independent replay, deployed-source binding and targeted confirmation on the Catalog and Dispatch applications.
 - [x] **Scalability.** Versioned the TodoMVC workflow sets, documented checks, state and reporting, and passed two matched repetitions of each set on the pinned revision.
 - [x] **Robustness and invalid input.** Verified failure replay disagreement and source attribution on labeled fixture builds, with existing coverage for expired sessions, write interruptions and scoped cleanup. Broader cross-application attribution remains under Core accuracy.
 

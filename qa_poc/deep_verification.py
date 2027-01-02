@@ -317,6 +317,7 @@ class Support:
             if type(key) not in (str, int) or not RESOURCE_ID.fullmatch(str(key)):
                 raise EvidenceUnavailable("Run-owned resource has an invalid identifier")
             self.owned[str(key)] = key
+        self.board.run_owned_ids = list(self.owned)
         self.save_tracking()
 
     def entity_key(self):
@@ -672,6 +673,9 @@ class Support:
             self.log_check(check, Outcome.INCONCLUSIVE, ref, ok=False)
             return
         evidence = {"expected": expected, "observed": actual, "match": check.match}
+        if ((isinstance(check, ApiCheck) and check.item)
+                or (isinstance(check, DatabaseCheck) and check.key is None and not check.run_marker and not check.session_audit)):
+            evidence["run_owned_id"] = str(self.entity_key())
         if isinstance(check, ApiCheck):
             evidence.update(method="GET", path=check.path)
             session = check.session or self.profile.api_session

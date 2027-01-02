@@ -155,8 +155,9 @@ class AdaptiveChooser(SeededChooser):
     """Rank only currently permitted operations, using fresh controls after each action."""
     TRACE_LIMIT = 20
 
-    def __init__(self):
+    def __init__(self, *, label_overlap=True):
         self.used = set()
+        self.label_overlap = label_overlap
 
     def choose(self, browser, role, payload):
         action, _, _ = self.choose_ranked(payload)
@@ -176,7 +177,7 @@ class AdaptiveChooser(SeededChooser):
             if signature(a) in self.used:
                 return -1, ["Already proposed in this step"]
             label = str(controls.get(a.ref, {}).get("label", "")).lower()
-            hits = len(goal.intersection(re.findall(r"\w+", label)))
+            hits = len(goal.intersection(re.findall(r"\w+", label))) if self.label_overlap else 0
             base = {"fill": 100, "select": 100, "navigate": 90, "click": 60, "toggle": 55, "submit": 40,
                     "reload": 20, "wait": 10}.get(a.action, 1)
             score = base + hits
