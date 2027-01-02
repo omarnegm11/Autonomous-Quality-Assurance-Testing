@@ -33,6 +33,12 @@ The 66-slot matrix covered ten pinned applications and the changed 2048 build wi
 - The public status check expected `Service available` and observed `Service delayed`. A fresh browser replay reproduced the mismatch by opening the reviewed target and clicking **Service status**. The dashboard showed the expected and observed values, replay steps, downloadable evidence, the verified build `library-fixture-r2`, and `status.html:2` with likely location confidence.
 - The report lists runtime data or configuration and another rendering path as alternative explanations to verify. The replay established the behavior and the manifest verified the deployed revision. Independent cause remains open under Core accuracy.
 
+### Linkding post-save reconciliation
+
+- `scripts/linkding_persistence.py` ran two clean and two injected-loss trials on pinned Linkding `24b5ad6cc9bde497b5d1b1e86aed5a2fb7d25c2f`, with a fresh SQLite snapshot and Chromium context per trial. Each trial signed in as a synthetic account, created a bookmark through the API, and confirmed that the returned ID was present in the rendered UI, API response and database before the test reload.
+- The post-reload observation determined the next action. The evaluator opened the retained bookmark in 2/2 clean trials. In both injected-loss trials, the UI row disappeared, the API returned 404 for the same ID and a read-only SQLite query found no row. The evaluator reconciled that missing record after the first save. All four trials preserved the unrelated bookmark.
+- The experiment uses deterministic branching and simulates loss by deleting only the newly created row from the disposable fixture after the successful save. The result records the elected action, evidence for all three layers, and screenshots before and after reload.
+
 ## Authorization and expired-session follow-up
 
 The next core-accuracy and robustness checks now have executable evidence in `scripts/linkding_authorization.py`. Two repetitions each of clean, injected ownership failure, and restored behavior passed all six evaluator trials on the pinned Linkding application.
@@ -112,7 +118,7 @@ Partial means some evidence exists, but the full requirement has not been demons
 
 - [ ] **Core accuracy — partial.** Add distinct labeled faults across applications and matching clean builds. Include UI, API, persistence and authorization faults. Report per-build recall, correct localization, replay confirmation, false reports, verified workflow coverage and uncertainty. One changed label cannot establish general accuracy.
 - [x] **Decision strategy.** Reviewed all six unsupported model rationales and expanded regression coverage for incomplete execution, unavailable evidence and mismatches with an unconfirmed cause.
-- [ ] **Dynamic adjustments — partial.** The earlier dispatch fixture reproduced a successful-looking save followed by a missing record. Demonstrate the same behavior on an authorized generic application. Show which post-reload observation changes the next action, reconcile the same ID across UI, API and database, and count independent confirmations after a fresh reset.
+- [x] **Dynamic adjustments.** Verified observation-driven branching on pinned Linkding and reconciled the same bookmark ID across UI, API and database in two clean and two fresh injected-loss trials.
 - [ ] **Continuous improvement — insufficient evidence.** Compare history enabled and disabled on identical builds with prompts and ranking held constant. Change prompts and ranking separately. Compare every metric to a dated matched prior result with units, sample size and change. The two repetitions did not isolate learning. Groq verified 6/11 then 4/11 expected outcomes including the seeded build.
 - [x] **User interaction.** Verified the saved-project setup, approval, synthetic sign-in and developer report end to end in Chromium.
 - [ ] **Integration and agent communication — partial.** Gitea and Gogs compared repository descriptions across the UI, API and read-only PostgreSQL. Trace a newly created record ID through shared state, show action reservation and release, and demonstrate reset, independent replay, deployed-source verification and targeted confirmation. Distinguish configured checks from model-selected actions.
