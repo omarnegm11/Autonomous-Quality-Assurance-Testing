@@ -74,14 +74,26 @@ def test_graphql_read_permission_requires_exact_same_origin_selections():
 
 
 @pytest.mark.skipif(os.getenv("QA_INTEGRATION") != "1", reason="Requires Chromium")
-@pytest.mark.parametrize("omitted", ["click", "reload", None])
-def test_existing_visible_text_cannot_take_the_place_of_a_click_or_reload(tmp_path, omitted):
-    html = """<!doctype html><h1>Existing item</h1><a href="/?filter=fixture">Show fixture</a>"""
-    with serve(lambda method, path, query, data, headers: (200, html, {})) as url:
+@pytest.mark.parametrize("omitted,filtered_heading,outcome,issue", [
+    pytest.param("click", "Existing item", "INCONCLUSIVE", "readiness_trigger_missing", id="missing-click"),
+    pytest.param("reload", "Existing item", "INCONCLUSIVE", "readiness_trigger_missing", id="missing-reload"),
+    pytest.param(None, None, "INCONCLUSIVE", "text_evidence_unavailable", id="missing-observation"),
+    pytest.param(None, "Existing item", "PASS", None, id="clean"),
+    pytest.param(None, "Unexpected item", "FAIL", "assertion_mismatch", id="observed-mismatch"),
+])
+def test_reviewed_result_distinguishes_incomplete_execution_from_mismatch(tmp_path, omitted, filtered_heading,
+                                                                      outcome, issue):
+    def render(method, path, query, data, headers):
+        heading = filtered_heading if query.get("filter") == ["fixture"] else "Existing item"
+        result = f'<h1 id="result">{heading}</h1>' if heading else ""
+        return 200, f'<!doctype html>{result}<a href="/?filter=fixture">Show fixture</a>', {}
+
+    with serve(render) as url:
         plan = ReviewedWorkflow.model_validate({
             "request": {"target": {"url": url}, "objective": {"description": "Verify after filter and reload",
                         "expected_outcomes": ["Existing item"]}},
             "steps": [{"id": "content", "goal": "Open the filter and reload", "expected": "Existing item",
+                       "text_region": "h1#result", "match": "equals",
                        "actions": ["click", "reload", "check"], "readiness": {
                            "after_action": "reload",
                            "prerequisites": [{"action": "click", "control": {"name": "Show fixture", "role": "link"}}],
@@ -92,4 +104,11 @@ def test_existing_visible_text_cannot_take_the_place_of_a_click_or_reload(tmp_pa
                    FixedAction(step="content", action="reload"), FixedAction(step="content", action="check")]
         chooser = FixedChooser(action for action in actions if action.action != omitted)
         report, _ = run_reviewed_workflow(config(tmp_path), plan, chooser=chooser)
-    assert report["assertions"][0]["outcome"] == ("PASS" if omitted is None else "INCONCLUSIVE")
+    assert report["assertions"][0]["outcome"] == outcome
+    assert {row["code"] for row in report["issues"]} == ({issue} if issue else set())
+    if outcome == "FAIL":
+        finding, = report["bug_candidates"]
+        assert finding["evidence_level"] == "OBSERVED_MISMATCH"
+        assert finding["root_cause_status"] == "UNCONFIRMED"
+    else:
+        assert report["bug_candidates"] == []

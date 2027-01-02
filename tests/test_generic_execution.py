@@ -49,6 +49,7 @@ def test_only_reviewed_website_strategies():
 @pytest.mark.parametrize("basis,visible,ready,status,comparison", [
     ("compare_observed_result", "Results", True, "supported", "match"),
     ("compare_observed_result", "Unavailable", True, "supported", "mismatch"),
+    ("compare_observed_result", "Results", False, "unsupported", "unavailable"),
     ("expected_result", "Results", True, "supported", "match"),
     ("expected_result", "Unavailable", True, "unsupported", "mismatch"),
     ("observed_mismatch", "Unavailable", True, "supported", "mismatch"),
@@ -65,6 +66,26 @@ def test_model_verdict_rationale_is_checked_against_the_observation(basis, visib
     assert rationale.status == status
     assert rationale.observation_field == "visible_text"
     assert rationale.observed_comparison == comparison
+
+
+@pytest.mark.parametrize("operation,label,basis,status", [
+    ("submit", "Apply filter", "reviewed_input", "unsupported"),
+    ("click", "Tags menu", "required_action", "unsupported"),
+    ("click", "Show fixture", "required_action", "supported"),
+    ("submit", "Apply filter", "required_action", "supported"),
+])
+def test_model_control_rationale_must_match_the_actual_reviewed_action(operation, label, basis, status):
+    reviewed_step, = plan("https://example.test", [step("results", "Existing item", ["click", "submit"],
+        readiness={"after_action": "submit", "after_control": {"name": "Apply filter"},
+                   "prerequisites": [{"action": "click", "control": {"name": "Show fixture"}}],
+                   "conditions": [{"kind": "loading_complete"}]})]).steps
+    control = {"ref": "g1-0", "label": label, "disabled": False}
+    proposal = ModelBrowserAction(action=operation, ref=control["ref"], selection_basis=basis,
+                                  data_key="filter" if basis == "reviewed_input" else "")
+    completed = [{"action": "click", "control": {"label": "Show fixture"}}] if operation == "submit" else []
+    rationale = _model_rationale(proposal, control, reviewed_step, {"data_keys": ["filter"]}, completed)
+    assert rationale.control_ref == control["ref"]
+    assert rationale.status == status
 
 
 def test_model_action_requires_a_public_basis_without_changing_scripted_actions():

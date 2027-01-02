@@ -14,6 +14,12 @@ The 66-slot matrix covered ten pinned applications and the changed 2048 build wi
 - Groq stopped on three tool-generation errors and one rate limit. The decision trace recorded 43 supported and six unsupported model rationales across 49 browser proposals with provider call IDs. The separate live follow-up fixture verified supported rationales for API checkpoints, optional reads, cross-layer comparisons and replay ordering.
 - Every strategy reproduced the changed 2048 label in both repetitions. Verified source localization, full deployment resets and matched learning comparisons remain open.
 
+### Decision-strategy audit
+
+- Three accepted submissions used the input-entry rationale. These were FreshRSS repetition 1 and both Wiki.js repetitions. Their login assertions passed independently.
+- In Linkding repetition 2, an accepted menu click was described as the required tag action. Two later check proposals were rejected because the reviewed readiness conditions were still pending. The bookmark assertion stayed inconclusive, with no defect attributed to it.
+- Local regressions cover both rationale errors and a premature check. Labeled browser fixtures distinguish a missing click, missing reload and missing observation from a clean result and an observed mismatch. The mismatch produces a finding with an unconfirmed cause.
+
 ## Authorization and expired-session follow-up
 
 The next core-accuracy and robustness checks now have executable evidence in `scripts/linkding_authorization.py`. Two repetitions each of clean, injected ownership failure, and restored behavior passed all six evaluator trials on the pinned Linkding application.
@@ -92,7 +98,7 @@ Partial means some evidence exists, but the full requirement has not been demons
 - API and diagnosis follow-ups now record the model's reason alongside the reviewed option and evidence references. The runner checks whether the selected option supports that reason. A live Groq fixture verified checkpoint ordering, a bounded optional API read, cross-layer comparison and replay ordering. The local regression suite also covers unsupported reasons and selections outside the approved options.
 
 - [ ] **Core accuracy — partial.** Add distinct labeled faults across applications and matching clean builds. Include UI, API, persistence and authorization faults. Report per-build recall, correct localization, replay confirmation, false reports, verified workflow coverage and uncertainty. One changed label cannot establish general accuracy.
-- [ ] **Decision strategy — partial.** Review the unsupported model rationales from the matched benchmark and expand coverage of incomplete execution and insufficient diagnostic evidence across labeled cases.
+- [x] **Decision strategy.** Reviewed all six unsupported model rationales and expanded regression coverage for incomplete execution, unavailable evidence and mismatches with an unconfirmed cause.
 - [ ] **Dynamic adjustments — partial.** The earlier dispatch fixture reproduced a successful-looking save followed by a missing record. Demonstrate the same behavior on an authorized generic application. Show which post-reload observation changes the next action, reconcile the same ID across UI, API and database, and count independent confirmations after a fresh reset.
 - [ ] **Continuous improvement — insufficient evidence.** Compare history enabled and disabled on identical builds with prompts and ranking held constant. Change prompts and ranking separately. Compare every metric to a dated matched prior result with units, sample size and change. The two repetitions did not isolate learning. Groq verified 6/11 then 4/11 expected outcomes including the seeded build.
 - [ ] **User interaction — partial.** Demonstrate build, rules and authorized account entry. Inspect a developer report containing reproducible steps, expected and observed results, evidence, revision, likely location, confidence and alternative explanations.
