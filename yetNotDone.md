@@ -20,6 +20,13 @@ The 66-slot matrix covered ten pinned applications and the changed 2048 build wi
 - In Linkding repetition 2, an accepted menu click was described as the required tag action. Two later check proposals were rejected because the reviewed readiness conditions were still pending. The bookmark assertion stayed inconclusive, with no defect attributed to it.
 - Local regressions cover both rationale errors and a premature check. Labeled browser fixtures distinguish a missing click, missing reload and missing observation from a clean result and an observed mismatch. The mismatch produces a finding with an unconfirmed cause.
 
+### TodoMVC workflow-set regression
+
+- `v1` runs the fixed shell workflow and verifies the document title and `todos` heading after a reload. `v2` adds the task lifecycle and then runs the same shell workflow with the same plan and actions.
+- The lifecycle verifies the rendered titles and completed-item count after creating, completing and clearing a task. It then creates a second task and verifies that reloading clears the pinned ES5 build's in-memory state. Each workflow starts in a fresh browser context.
+- Two repetitions on TodoMVC `ff43b02e59dfa604386bb382034b2cd07c2bcd8a` with Chromium `159.0.8154.6`, `en-US` and headless mode produced six passing trials and 16 passing checks. The shell passed in both sets and recorded the required reload on all four attempts.
+- `python -m scripts.todomvc_regression <output-dir> --source-root <pinned-es5-dir> --repeat 2` records the workflow set and repetition, pinned source hashes, shell plan hash, fixed actions and browser settings. Each shell run links its assertion report. Lifecycle runs retain expected and observed state plus separate screenshots for each repetition.
+
 ## Authorization and expired-session follow-up
 
 The next core-accuracy and robustness checks now have executable evidence in `scripts/linkding_authorization.py`. Two repetitions each of clean, injected ownership failure, and restored behavior passed all six evaluator trials on the pinned Linkding application.
@@ -103,7 +110,7 @@ Partial means some evidence exists, but the full requirement has not been demons
 - [ ] **Continuous improvement — insufficient evidence.** Compare history enabled and disabled on identical builds with prompts and ranking held constant. Change prompts and ranking separately. Compare every metric to a dated matched prior result with units, sample size and change. The two repetitions did not isolate learning. Groq verified 6/11 then 4/11 expected outcomes including the seeded build.
 - [ ] **User interaction — partial.** Demonstrate build, rules and authorized account entry. Inspect a developer report containing reproducible steps, expected and observed results, evidence, revision, likely location, confidence and alternative explanations.
 - [ ] **Integration and agent communication — partial.** Gitea and Gogs compared repository descriptions across the UI, API and read-only PostgreSQL. Trace a newly created record ID through shared state, show action reservation and release, and demonstrate reset, independent replay, deployed-source verification and targeted confirmation. Distinguish configured checks from model-selected actions.
-- [ ] **Scalability — partial.** Earlier TodoMVC tests covered 1/1 then 2/2 workflows on one pinned revision. Record the exact changes to checks, state and reporting, version the workflow sets and rerun existing workflows alongside the extension under matched settings.
+- [x] **Scalability.** Versioned the TodoMVC workflow sets, documented checks, state and reporting, and passed two matched repetitions of each set on the pinned revision.
 - [ ] **Robustness and invalid input — partial.** Exercise expired sessions, nondeterminism, conflicting findings, source mismatch and interruption during a write. Verify allowlisted cleanup against an unrelated record. Report inconsistent replays and incorrect attributions by build. All six seeded replays agreed, but no automatic locations were proposed, so attribution accuracy remains untested.
 
 ### Deferred university deliverables
