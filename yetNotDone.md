@@ -39,6 +39,12 @@ The 66-slot matrix covered ten pinned applications and the changed 2048 build wi
 - The post-reload observation determined the next action. The evaluator opened the retained bookmark in 2/2 clean trials. In both injected-loss trials, the UI row disappeared, the API returned 404 for the same ID and a read-only SQLite query found no row. The evaluator reconciled that missing record after the first save. All four trials preserved the unrelated bookmark.
 - The experiment uses deterministic branching and simulates loss by deleting only the newly created row from the disposable fixture after the successful save. The result records the elected action, evidence for all three layers, and screenshots before and after reload.
 
+### Replay consistency and source attribution
+
+- A reviewed verification profile can set `replay_failures: true` and `replay_attempts: 2` or `3`. The default remains one attempt. Each browser replay starts in fresh contexts, and each attempt retains its own observation and evidence. A reproduced mismatch followed by a different conclusive result is reported as `INCONSISTENT` in the finding and dashboard.
+- Two Chromium fixture variants each produced one reproduced mismatch and one non-reproduction. With a matching deployment revision, the report retained the reviewed hint `status.html:1` and left cause unconfirmed. With a mismatched revision, the report omitted the source location. Incorrect attributions were 0/1 for the matched hint and 0/1 for the rejected mismatched hint. These are fixture checks. Broader localization accuracy is tracked under Core accuracy.
+- Existing isolated Linkding trials cover expired sessions and preservation of unrelated records. The Chromium and PostgreSQL regressions cover interrupted writes, read-only verification, cross-layer evidence and scoped cleanup.
+
 ## Authorization and expired-session follow-up
 
 The next core-accuracy and robustness checks now have executable evidence in `scripts/linkding_authorization.py`. Two repetitions each of clean, injected ownership failure, and restored behavior passed all six evaluator trials on the pinned Linkding application.
@@ -123,7 +129,7 @@ Partial means some evidence exists, but the full requirement has not been demons
 - [x] **User interaction.** Verified the saved-project setup, approval, synthetic sign-in and developer report end to end in Chromium.
 - [ ] **Integration and agent communication — partial.** Gitea and Gogs compared repository descriptions across the UI, API and read-only PostgreSQL. Trace a newly created record ID through shared state, show action reservation and release, and demonstrate reset, independent replay, deployed-source verification and targeted confirmation. Distinguish configured checks from model-selected actions.
 - [x] **Scalability.** Versioned the TodoMVC workflow sets, documented checks, state and reporting, and passed two matched repetitions of each set on the pinned revision.
-- [ ] **Robustness and invalid input — partial.** Exercise expired sessions, nondeterminism, conflicting findings, source mismatch and interruption during a write. Verify allowlisted cleanup against an unrelated record. Report inconsistent replays and incorrect attributions by build. All six seeded replays agreed, but no automatic locations were proposed, so attribution accuracy remains untested.
+- [x] **Robustness and invalid input.** Verified failure replay disagreement and source attribution on labeled fixture builds, with existing coverage for expired sessions, write interruptions and scoped cleanup. Broader cross-application attribution remains under Core accuracy.
 
 ### Deferred university deliverables
 

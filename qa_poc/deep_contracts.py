@@ -156,6 +156,7 @@ class VerificationProfile(Contract):
     database_url_env: Identifier | None = None
     openapi_path: str | None = None
     replay_failures: bool = False
+    replay_attempts: int = Field(default=1, ge=1, le=3, strict=True, exclude_if=lambda value: value == 1)
     prioritize_replay: bool = Field(default=False, exclude_if=lambda value: not value)
     prioritize_checkpoint_api: bool = Field(default=False, exclude_if=lambda value: not value)
     resources: ResourcePolicy | None = None
@@ -200,6 +201,8 @@ class VerificationProfile(Contract):
             raise ValueError("Source diagnosis requires failure replay")
         if self.prioritize_replay and not self.replay_failures:
             raise ValueError("Replay prioritization requires reviewed failure replay")
+        if self.replay_attempts > 1 and not self.replay_failures:
+            raise ValueError("Multiple attempts require reviewed failure replay")
         for check in self.checks:
             if isinstance(check, DatabaseCheck) and not self.database_url_env:
                 raise ValueError("Database checks require a dedicated verifier URL reference")

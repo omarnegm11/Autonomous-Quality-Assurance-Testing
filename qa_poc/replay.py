@@ -88,7 +88,9 @@ def replay_browser(origin, plan, rule):
                 return {**attempt, "reason": "Readiness observation was interrupted during replay"}
         observation = ready_observation if ready_observation is not None else redact(
             replay.inspect(target).model_dump(mode="json"), origin.store.secret_values)
-        ref = save_evidence(origin.board, origin.store, "browser_evidence", f"replay_{rule}", observation)
+        previous = origin.board.diagnoses.get(rule, {}).get("replay", [])
+        suffix = f"_{len(previous) + 1}" if previous else ""
+        ref = save_evidence(origin.board, origin.store, "browser_evidence", f"replay_{rule}{suffix}", observation)
         if not observation_ready(target, observation):
             return {**attempt, "reason": "Reviewed readiness gate was not reached", "observation_ref": ref}
         actual = browser_value(target, observation)

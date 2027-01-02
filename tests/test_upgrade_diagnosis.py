@@ -22,10 +22,73 @@ from qa_poc.schemas import Blackboard
 from qa_poc.source_verification import SourceVerifier
 from qa_poc.storage import FileStore
 from qa_poc.workflow_contracts import BrowserAction, ReviewedWorkflow
-from test_phase_c import config, plan, step
+from test_phase_c import Script, action, config, plan, step
 from test_upgrade_api import api, site
 
 integration = pytest.mark.skipif(os.getenv("QA_INTEGRATION") != "1", reason="Requires local Chromium")
+
+
+@integration
+@pytest.mark.parametrize("matching_revision", [True, False], ids=["matched-source", "wrong-build"])
+def test_fresh_replays_report_inconsistent_behavior(tmp_path, matching_revision):
+    from phase_e_sites import serve
+
+    root = tmp_path / "source"
+    root.mkdir()
+    source = b"<!doctype html><title>Service delayed</title>"
+    (root / "status.html").write_bytes(source)
+    manifest = json.dumps({"version": "fixture-r2", "files": {"status": {
+        "path": "status.html", "sha256": sha256(source).hexdigest(), "literal": "Service delayed",
+    }}}).encode()
+    (root / "source-manifest.json").write_bytes(manifest)
+    digest = sha256(manifest).hexdigest()
+    pages = iter(["Service delayed", "Service delayed", "Service available"])
+
+    def respond(method, path, query, data, headers):
+        if path == "/version":
+            revision = "fixture-r2" if matching_revision else "fixture-r3"
+            return 200, {"version": revision, "manifest_sha256": digest}, {}
+        if path == "/":
+            return 200, f"<!doctype html><title>{next(pages)}</title>", {}
+        return 404, "", {}
+
+    with serve(respond) as url:
+        workflow = plan(url, [step("status", "Service available", [], field="title")])
+        verification = VerificationProfile(replay_failures=True, replay_attempts=2, source={
+            "root": str(root), "version_path": "/version", "manifest_sha256": digest, "hints": {"status": "status"},
+        })
+        report, folder = browser_workflow.run_reviewed_workflow(config(tmp_path), workflow,
+            chooser=Script([action("check")]), verification=verification)
+
+    finding, = report["bug_candidates"]
+    diagnosis = finding["diagnosis"]
+    first, second = diagnosis["replay"]
+    assert [row["attempt"] for row in (first, second)] == [1, 2]
+    assert first["actual"] == "Service delayed" and second["actual"] == "Service available"
+    assert [row["outcome"] for row in (first, second)] == ["REPRODUCED", "NOT_REPRODUCED"]
+    assert finding["reproduction_outcome"] == finding["behavioral_status"] == "INCONSISTENT"
+    assert finding["independent_cause"] == "NOT_ESTABLISHED"
+    assert report["source_verified"] == matching_revision
+    assert report["app_version"] == ("fixture-r2" if matching_revision else "")
+    assert finding["evidence_level"] == ("REVIEWED_SOURCE_HINT" if matching_revision else "OBSERVED_MISMATCH")
+    if matching_revision:
+        assert diagnosis["source"]["file"] == "status.html" and diagnosis["source"]["line"] == 1
+    else:
+        assert "source" not in diagnosis
+        assert finding["root_cause_status"] == "UNCONFIRMED"
+    assert first["observation_ref"] != second["observation_ref"]
+    assert all((folder / row["observation_ref"]).is_file() for row in (first, second))
+    assert all((folder / ref).is_file() for ref in diagnosis["evidence_refs"])
+
+
+def test_replay_attempt_limit_preserves_legacy_profile():
+    from pydantic import ValidationError
+
+    assert "replay_attempts" not in VerificationProfile(replay_failures=True).model_dump()
+    with pytest.raises(ValidationError, match="Multiple attempts require reviewed failure replay"):
+        VerificationProfile(replay_attempts=2)
+    with pytest.raises(ValidationError, match="less than or equal to 3"):
+        VerificationProfile(replay_failures=True, replay_attempts=4)
 
 
 def test_source_collection_covers_failures_beyond_replay_limit(tmp_path):

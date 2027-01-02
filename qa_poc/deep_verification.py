@@ -550,10 +550,15 @@ class Support:
                 eligible = []
             rules = self.prioritize_diagnosis(eligible[:12], select_replay)
         for rule in rules[:3]:
-            self.browser.check_stop()
             check = check_by_id.get(rule)
-            attempt = self.repeat_check(check) if check else browser_replay(rule)
-            self.diagnose(rule, attempt)
+            for _ in range(self.profile.replay_attempts):
+                self.browser.check_stop()
+                if action_budget_used(self.board) >= self.browser.config.max_actions:
+                    return
+                attempt = self.repeat_check(check) if check else browser_replay(rule)
+                self.diagnose(rule, attempt)
+                if attempt["outcome"] == "INCONCLUSIVE":
+                    break
 
     def collect_reviewed_sources(self, rules):
         """Look up approved source hints for all failures, independently of replay."""
@@ -758,19 +763,28 @@ class Support:
                     "steps": [], "reason": type(exc).__name__}
 
     def diagnose(self, rule, attempt):
-        confirmed = attempt["outcome"] == "REPRODUCED"
-        attempt = {**attempt, "attempt": 1, "reproduced": confirmed}
-        ref = save_evidence(self.board, self.store, "source_evidence", f"replay_{rule}", attempt)
-        diagnosis = {"behavioral_status": "CONFIRMED" if confirmed else "OBSERVED", "replay": [attempt],
-                     "evidence_refs": [ref, *([attempt["observation_ref"]] if attempt.get("observation_ref") else [])]}
         prior = self.board.diagnoses.get(rule, {})
-        if confirmed and prior.get("source"):
+        previous = prior.get("replay", [])
+        attempt = {**attempt, "attempt": len(previous) + 1, "reproduced": attempt["outcome"] == "REPRODUCED"}
+        suffix = f"_{attempt['attempt']}" if previous else ""
+        ref = save_evidence(self.board, self.store, "source_evidence", f"replay_{rule}{suffix}", attempt)
+        attempts = [*previous, attempt]
+        outcomes = {item["outcome"] for item in attempts}
+        inconsistent = {"REPRODUCED", "NOT_REPRODUCED"} <= outcomes
+        confirmed = "REPRODUCED" in outcomes and not inconsistent
+        diagnosis = {"behavioral_status": "INCONSISTENT" if inconsistent else "CONFIRMED" if confirmed else "OBSERVED",
+                     "replay": attempts, "reproduction_attempts": len(attempts),
+                     "evidence_refs": [ref, *([attempt["observation_ref"]] if attempt.get("observation_ref") else [])]}
+        if inconsistent:
+            diagnosis.update(explanation="Fresh replay attempts produced different results.",
+                             uncertainty="The original mismatch was observed. The cause remains unconfirmed.")
+        elif confirmed and prior.get("source"):
             diagnosis.update(explanation="The reproduced mismatch aligns with the reviewed source hint.",
                              uncertainty="This is a likely source location. Causation remains unconfirmed.")
         diagnosis["evidence_refs"] = list(dict.fromkeys([*prior.get("evidence_refs", []), *diagnosis["evidence_refs"]]))
         self.board.diagnoses[rule] = {**prior, **diagnosis}
         self.store.record_decision(SpecialistDecisionTrace(
-            role="diagnosis", check_id=rule, action_id=f"replay_{rule}", source="deterministic",
+            role="diagnosis", check_id=rule, action_id=f"replay_{rule}{suffix}", source="deterministic",
             allowed_operations=["verify_reproduction"], selected_operation="verify_reproduction",
             evidence_refs=diagnosis["evidence_refs"]))
 

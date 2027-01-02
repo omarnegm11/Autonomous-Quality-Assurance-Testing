@@ -524,7 +524,8 @@ function renderFinding(runId, bug, index) {
     <span>Independent cause · ${esc(title(bug.independent_cause || 'NOT_ESTABLISHED'))}</span>
     ${confidence ? `<span>Location confidence · ${esc(title(confidence))}</span>` : ''}</div>
     ${diagnosis.explanation ? `<p>${esc(diagnosis.explanation)}</p>` : ''}
-    <div class="finding-label">Reproduction</div>${replays || '<p>No replay recorded.</p>'}
+    <div class="finding-label">Reproduction${bug.reproduction_outcome ? ` · ${esc(title(bug.reproduction_outcome))}` : ''}</div>
+    ${replays || '<p>No replay recorded.</p>'}
     ${hasSource(bug) ? `<p><a href="#report-source-${index}">View source code</a></p>` : ''}
     ${diagnosis.uncertainty ? `<p>${esc(diagnosis.uncertainty)}</p>` : ''}
     ${alternatives ? `<div class="finding-label">Alternative explanations to verify</div><ul>${alternatives}</ul>` : ''}

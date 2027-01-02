@@ -91,17 +91,17 @@ def report(board, store, cleanup):
         diagnosis = board.diagnoses.get(rule, {})
         related_refs = list(board.assertions[rule].evidence_refs)
         attempts = diagnosis.get("replay", [])
-        if attempts and not diagnosis:
-            diagnosis = {"rule_id": rule, "replay": attempts, "reproduction_attempts": len(attempts),
-                         "behavioral_status": "OBSERVED", "root_cause_status": "UNCONFIRMED",
-                         "uncertainty": "Investigation ended before the final diagnosis."}
+        replay_outcomes = {attempt.get("outcome") or ("REPRODUCED" if attempt.get("reproduced") else "NOT_REPRODUCED")
+                           for attempt in attempts}
         reproduction = "NOT_ATTEMPTED"
-        if attempts:
-            reproduction = attempts[-1].get("outcome") or "NOT_REPRODUCED"
-            if any(attempt.get("reproduced") or attempt.get("outcome") == "REPRODUCED" for attempt in attempts):
-                reproduction = "REPRODUCED"
-        if {a.get("reproduced") for a in attempts} >= {True, False}:
+        if {"REPRODUCED", "NOT_REPRODUCED"} <= replay_outcomes:
             reproduction = "INCONSISTENT"
+        elif "REPRODUCED" in replay_outcomes:
+            reproduction = "REPRODUCED"
+        elif "NOT_REPRODUCED" in replay_outcomes:
+            reproduction = "NOT_REPRODUCED"
+        elif attempts:
+            reproduction = "INCONCLUSIVE"
         diagnosis_evidence = any(ref in known_evidence for ref in diagnosis.get("evidence_refs", []))
         source_hint = diagnosis_evidence and diagnosis.get("root_cause_status") == "LIKELY"
         if rule in unavailable:
