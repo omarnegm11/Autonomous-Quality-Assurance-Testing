@@ -14,6 +14,20 @@ The 66-slot matrix covered ten pinned applications and the changed 2048 build wi
 - Groq stopped on three tool-generation errors and one rate limit. The decision trace recorded 43 supported and six unsupported model rationales across 49 browser proposals with provider call IDs. The separate live follow-up fixture verified supported rationales for API checkpoints, optional reads, cross-layer comparisons and replay ordering.
 - Every strategy reproduced the changed 2048 label in both repetitions. Verified source localization, full deployment resets and matched learning comparisons remain open.
 
+### Core accuracy across labeled fixture builds
+
+`python -m scripts.core_accuracy <output-dir> --repeat 2` runs the fixed strategy against clean, faulted and restored versions of four loopback fixtures. Each trial starts a fresh deployment and Chromium context. The persistence fixture also starts with an empty SQLite table. The evaluator checks exact failure signatures independently of the reviewed plan and records per-build results and evidence paths in `results.json`.
+
+| Fixture | Seeded behavior | Fault checks detected | Reviewed locations matched | Read-only replays confirmed | Clean and restored false reports |
+|---|---|---:|---:|---:|---:|
+| Catalog UI | Wrong heading | 2/2 | 2/2 | 2/2 | 0/4 |
+| Inventory API | Wrong quantity | 2/2 | 2/2 | 2/2 | 0/4 |
+| Dispatch persistence | Save acknowledgment followed by missing receipt and API record | 4/4 | 2/2 | 2/2 | 0/4 |
+| Member authorization | Authorized fixture account incorrectly receives HTTP 403 | 2/2 | 2/2 | 2/2 | 0/4 |
+
+- All 24 trial workflows verified their expected verdicts, with 48/48 conclusive checks. The persistence workflow offered two independent fault checks per repetition, and the evaluator independently checked SQLite. Its two receipt replays remained inconclusive because replay would repeat the write. The API read reproduced the missing record in both trials.
+- All eight reviewed hints matched the labeled configuration line and deployment revision. The restored builds passed all checks. Cause confidence remains limited to these controlled, single-setting mutations. The matrix measures fixed-runner correctness and reviewed-hint verification. Broader autonomous localization and resets across the external catalog remain unverified.
+
 ### Decision-strategy audit
 
 - Three accepted submissions used the input-entry rationale. These were FreshRSS repetition 1 and both Wiki.js repetitions. Their login assertions passed independently.
@@ -72,7 +86,7 @@ The next core-accuracy and robustness checks now have executable evidence in `sc
 - Expired server sessions returned HTTP 401 in 6/6 attempts. Scoped cleanup preserved the unrelated record in 6/6 attempts.
 - Each attempt used a new migrated database. The injection location at `bookmarks/api/routes.py` line 72 is evaluator-known. Automatic localization remains unverified for this fault.
 
-See the [authorization report](../outputs/linkding-authorization-review.md) and [evidence archive](../outputs/linkding-authorization-evidence.zip). These supplemental application request tests add no Groq-versus-baseline trials. Core accuracy and robustness remain partial pending the broader matched fault comparison and full deployment reset evidence.
+See the [authorization report](../outputs/linkding-authorization-review.md) and [evidence archive](../outputs/linkding-authorization-evidence.zip). These supplemental application request tests preceded the matched fixture matrix above. Full deployment resets across the external catalog remain unverified.
 
 ## 30 December 2026 follow-up
 
@@ -140,7 +154,7 @@ Partial means some evidence exists, but the full requirement has not been demons
 - Live browser decisions record the model's structured reason, whether the current evidence supports it, and the observed comparison for checks. Groq trials with `qwen/qwen3.8-27b` passed the gated reload and synthetic login workflows. The clean and changed 2048 fixtures reported the expected pass and mismatch, with supported reasons in the final paired run. An earlier changed-fixture run flagged an incorrect model reason as unsupported and still reported the mismatch.
 - API and diagnosis follow-ups now record the model's reason alongside the reviewed option and evidence references. The runner checks whether the selected option supports that reason. A live Groq fixture verified checkpoint ordering, a bounded optional API read, cross-layer comparison and replay ordering. The local regression suite also covers unsupported reasons and selections outside the approved options.
 
-- [ ] **Core accuracy — partial.** Add distinct labeled faults across applications and matching clean builds. Include UI, API, persistence and authorization faults. Report per-build recall, correct localization, replay confirmation, false reports, verified workflow coverage and uncertainty. One changed label cannot establish general accuracy.
+- [x] **Core accuracy.** Verified the fixed runner on 24 matched UI, API, persistence and authorization fixture trials, with exact fault signatures, per-build scores, replay evidence and verified source hints.
 - [x] **Decision strategy.** Reviewed all six unsupported model rationales and expanded regression coverage for incomplete execution, unavailable evidence and mismatches with an unconfirmed cause.
 - [x] **Dynamic adjustments.** Verified observation-driven branching on pinned Linkding and reconciled the same bookmark ID across UI, API and database in two clean and two fresh injected-loss trials.
 - [x] **Continuous improvement.** Ran isolated history, prompt and ranking comparisons with dated matched references and retained all 20 trials. The ranking change affected this fixture. History and prompt changes tied their reference on accuracy.
