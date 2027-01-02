@@ -497,10 +497,11 @@ function renderSource(bug, index) {
   const source = diagnosis.source;
   const status = diagnosis.root_cause_status || bug.root_cause_status;
   const label = ['VERIFIED', 'CONFIRMED'].includes(status) ? 'Verified' : 'Suspected';
+  const location = source.line ? `${source.file}:${source.line}` : source.file;
   const lines = source.lines.map(row => `<span class="source-row"><span class="source-number">${esc(row.line)}</span><span class="source-text">${esc(row.text)}</span></span>`).join('\n');
   return `<article class="source-card" id="report-source-${index}">
     <div class="source-header"><div><h4>${esc(bug.rule_id)}</h4>
-      <code>${esc(source.file)}</code></div><span class="badge">${label}</span>
+      <code>${esc(location)}</code></div><span class="badge">${label}</span>
       <button type="button" class="button secondary small" data-copy-source>Copy code</button></div>
     <pre tabindex="0" aria-label="Numbered source snippet"><code>${lines}</code></pre>
     ${diagnosis.explanation ? `<p>${esc(diagnosis.explanation)}</p>` : ''}
@@ -509,19 +510,24 @@ function renderSource(bug, index) {
 
 function renderFinding(runId, bug, index) {
   const diagnosis = bug.diagnosis || {};
+  const confidence = diagnosis.root_cause_status || bug.root_cause_status;
+  const alternatives = (diagnosis.alternative_explanations || []).map(reason => `<li>${esc(reason)}</li>`).join('');
   const replays = (diagnosis.replay || []).map(replay => {
     const outcome = replay.outcome || (replay.reproduced ? 'REPRODUCED' : 'NOT_REPRODUCED');
     const steps = (replay.steps || []).map(step => `<li>${esc(typeof step === 'string' ? step : JSON.stringify(step))}</li>`);
     return `<p>Attempt ${esc(replay.attempt)} · ${esc(title(outcome))}</p>
+      ${replay.starting_state ? `<p>${esc(replay.starting_state)}</p>` : ''}
       ${replay.reason ? `<p>${esc(replay.reason)}</p>` : ''}${steps.length ? `<ol>${steps.join('')}</ol>` : ''}`;
   }).join('');
   return `<article class="finding"><h4>${esc(bug.rule_id)}</h4>
     <div class="report-meta"><span>Evidence · ${esc(title(bug.evidence_level || bug.behavioral_status))}</span>
-    <span>Independent cause · ${esc(title(bug.independent_cause || 'NOT_ESTABLISHED'))}</span></div>
+    <span>Independent cause · ${esc(title(bug.independent_cause || 'NOT_ESTABLISHED'))}</span>
+    ${confidence ? `<span>Location confidence · ${esc(title(confidence))}</span>` : ''}</div>
     ${diagnosis.explanation ? `<p>${esc(diagnosis.explanation)}</p>` : ''}
     <div class="finding-label">Reproduction</div>${replays || '<p>No replay recorded.</p>'}
     ${hasSource(bug) ? `<p><a href="#report-source-${index}">View source code</a></p>` : ''}
     ${diagnosis.uncertainty ? `<p>${esc(diagnosis.uncertainty)}</p>` : ''}
+    ${alternatives ? `<div class="finding-label">Alternative explanations to verify</div><ul>${alternatives}</ul>` : ''}
     ${evidenceLinks(runId, [...new Set([...(bug.evidence_refs || []), ...(diagnosis.evidence_refs || [])])])}</article>`;
 }
 
@@ -564,6 +570,9 @@ async function showReport(runId) {
   $('report-content').innerHTML = `
     <div class="report-meta"><span>Execution status · <strong>${esc(title(report.execution_status || 'NOT_RECORDED'))}</strong></span>
     <span>Objective outcome · <strong>${esc(title(report.objective_outcome || 'UNMAPPED'))}</strong></span>
+    ${report.app_version ? `<span>Build revision · <strong>${esc(report.app_version)}</strong></span>` : ''}
+    ${report.source_commit ? `<span>Source commit · <strong>${esc(report.source_commit)}</strong></span>` : ''}
+    ${report.target?.url ? `<span>Target · <strong>${esc(report.target.url)}</strong></span>` : ''}
     <span>Mode · <strong>${esc(title(report.execution_mode || 'NOT_RECORDED'))}</strong></span>
     <span>Cleanup · <strong>${esc(report.cleanup?.outcome || 'Not recorded')}</strong></span>
     <span>${esc(channel)} · <strong>${esc(delivery)}</strong></span></div>

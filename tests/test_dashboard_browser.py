@@ -196,6 +196,140 @@ def test_snapshot_replace_recovers_from_temporary_windows_reader(tmp_path, monke
     assert len(calls) == 2
     assert (store.folder / "shared_state.json").is_file()
 
+@pytest.mark.skipif(os.getenv("QA_INTEGRATION") != "1", reason="Requires real Chromium")
+@pytest.mark.skipif(os.name != "nt", reason="Saved projects use Windows DPAPI")
+def test_dashboard_reviewed_project_shows_a_developer_finding(tmp_path, monkeypatch):
+    from hashlib import sha256
+    from socket import socket
+    from threading import Thread
+
+    from playwright.sync_api import expect, sync_playwright
+    from uvicorn import Config, Server
+
+    from phase_e_sites import serve
+
+    cfg = config(tmp_path)
+    username, password = "reader@example.test", "fixture-library-pass"
+    monkeypatch.setenv("QA_BROWSER_DEMO_USER", username)
+    monkeypatch.setenv("QA_BROWSER_DEMO_PASSWORD", password)
+    monkeypatch.setenv("PLAYWRIGHT_BROWSERS_PATH", str(cfg.browsers_path))
+    source = tmp_path / "source"
+    source.mkdir()
+    status_page = b"<!doctype html>\n<h1>Service delayed</h1>\n"
+    (source / "status.html").write_bytes(status_page)
+    revision = "library-fixture-r2"
+    manifest = json.dumps({"version": revision, "files": {"status": {
+        "path": "status.html", "sha256": sha256(status_page).hexdigest(), "literal": "Service delayed",
+    }}}).encode()
+    (source / "source-manifest.json").write_bytes(manifest)
+    digest = sha256(manifest).hexdigest()
+    submissions = []
+    account = {"username": [username], "password": [password]}
+
+    def respond(method, path, query, data, headers):
+        if path == "/version":
+            return 200, {"version": revision, "manifest_sha256": digest}, {}
+        if path == "/status":
+            return 200, (source / "status.html").read_text(encoding="utf-8"), {}
+        if path == "/signin" and method == "POST":
+            submissions.append(data)
+            if data == account:
+                return 200, "<!doctype html><h1>Library member welcome</h1>", {}
+            return 403, "Invalid fixture account", {}
+        if path == "/signin":
+            return 200, ('<!doctype html><form method="post"><label>Member ID<input name="username"></label>'
+                         '<label>PIN<input name="password" type="password"></label>'
+                         '<button type="submit">Enter library</button></form>'), {}
+        return 200, '<!doctype html><a href="/status">Service status</a><a href="/signin">Sign in</a>', {}
+
+    with serve(respond) as target, socket() as listener, sync_playwright() as pw:
+        listener.bind(("127.0.0.1", 0))
+        url = f"http://127.0.0.1:{listener.getsockname()[1]}"
+        server = Server(Config(create_app(cfg, tmp_path / "control"), log_level="error"))
+        thread = Thread(target=server.run, kwargs={"sockets": [listener]}, daemon=True)
+        thread.start()
+        try:
+            deadline = time.monotonic() + 5
+            while not server.started and time.monotonic() < deadline:
+                time.sleep(.05)
+            assert server.started
+            reviewed = plan(target, [
+                step("service", "Service available", ["click"], gate={"field": "path", "value": "/status"}),
+                step("member_login", "Library member welcome", ["click", "fill", "submit"],
+                     session="member", needs_login=True, readiness={"after_action": "submit",
+                         "after_control": {"name": "Enter library"}, "conditions": [{"kind": "loading_complete"}]}),
+            ], sessions=["default", "member"])
+            plan_data = reviewed.model_dump(mode="json")
+            plan_data["requirements"] = [
+                {"id": "service_status", "outcome_index": 0, "check_ids": ["service"]},
+                {"id": "member_access", "outcome_index": 1, "check_ids": ["member_login"]},
+            ]
+            actions = [
+                {"step": "service", "action": "click", "label": "Service status"},
+                {"step": "service", "action": "check"},
+                {"step": "member_login", "action": "click", "label": "Sign in"},
+                {"step": "member_login", "action": "fill", "label": "Member ID", "data_key": "username"},
+                {"step": "member_login", "action": "fill", "label": "PIN", "data_key": "password"},
+                {"step": "member_login", "action": "submit", "label": "Enter library"},
+            ]
+            browser = pw.chromium.launch(channel="chromium")
+            page = browser.new_page()
+            page.goto(url + "/browser-workspace")
+            page.click('[data-view="setup"]')
+            page.click(".plan-editor summary")
+            page.fill("#generic-plan", json.dumps(plan_data))
+            page.click("#generic-import")
+            page.click("#sessions-section > summary")
+            page.fill("#generic-credentials", json.dumps({"member": {
+                "username": "QA_BROWSER_DEMO_USER", "password": "QA_BROWSER_DEMO_PASSWORD",
+            }}))
+            page.click("#strategy-section > summary")
+            page.select_option("[name=mode]", "fixed")
+            page.fill("#fixed-actions", json.dumps(actions))
+            page.click("#api-checks-section > summary")
+            page.click(".api-connections > summary")
+            page.fill("#generic-verification", json.dumps({"replay_failures": True, "source": {
+                "root": str(source), "version_path": "/version", "manifest_sha256": digest,
+                "hints": {"service": "status"},
+            }}))
+            page.click("#save-project")
+            expect(page.locator("#save-status")).to_have_text("Project saved")
+            expect(page.locator("#settings-start")).to_be_disabled()
+            page.check("#generic-approved")
+            page.click("#settings-start")
+            expect(page.locator("#show-report")).to_be_enabled(timeout=35_000)
+            page.click("#show-report")
+            result = page.locator("#report-content")
+            expect(result).to_contain_text(f"Build revision · {revision}")
+            expect(result).to_contain_text("status.html:2")
+            expect(result).to_contain_text("Location confidence · LIKELY")
+            expect(result).to_contain_text("Alternative explanations to verify")
+            expect(result).to_contain_text("Runtime data or configuration could produce the same observation.")
+            finding = result.locator(".finding")
+            expect(finding).to_contain_text("REPRODUCED")
+            expect(finding).to_contain_text("click Service status in default")
+            check = result.locator(".report-check").filter(has=page.get_by_text("service", exact=True))
+            check.locator("summary").click()
+            expect(check).to_contain_text("Service available")
+            expect(check).to_contain_text("Service delayed")
+            href = finding.locator('a[href*="/artifacts/"]').first.get_attribute("href")
+            assert page.request.get(url + href).ok
+            report_url = page.locator("#download-pdf").get_attribute("href").removesuffix(".pdf")
+            report = page.request.get(url + report_url).json()["report"]
+            assert {row["rule_id"]: row["outcome"] for row in report["assertions"]} == {
+                "service": "FAIL", "member_login": "PASS",
+            }
+            assert report["source_verified"] and report["app_version"] == revision
+            assert report["objective_outcome"] == "FAIL"
+            assert report["llm_execution"] == "NOT_REQUESTED"
+            assert password not in json.dumps(report) and username not in json.dumps(report)
+            assert submissions == [account]
+            browser.close()
+        finally:
+            server.should_exit = True
+            thread.join(10)
+
+
 def script_model(*actions):
     queue = iter(actions)
     def choose(payload):

@@ -61,7 +61,8 @@ def replay_browser(origin, plan, rule):
                                step.gate.value, step.gate.field, step.gate.match)
             else:
                 replay.perform(action, plan.request.objective.test_data, step.expected, step.field, step.match)
-            attempt["steps"].append(f"{action.action} in {event['session']}")
+            target_label = f" {control['label']}" if control else ""
+            attempt["steps"].append(f"{action.action}{target_label} in {event['session']}")
             trigger = {"action": action.action, "control": control, "action_id": f"replay_{index}",
                        "data_key": action.data_key}
             step_actions = completed.setdefault(step.id, [])

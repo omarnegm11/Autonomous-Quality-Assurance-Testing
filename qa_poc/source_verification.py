@@ -47,7 +47,7 @@ class SourceVerifier:
         if len(candidates) != 1:
             raise EvidenceUnavailable("Source hint does not identify a unique line")
         index = candidates[0]
-        snippet = {"file": entry.path, "lines": [{"line": i + 1, "text": lines[i][:800]}
+        snippet = {"file": entry.path, "line": index + 1, "lines": [{"line": i + 1, "text": lines[i][:800]}
                    for i in range(max(0, index - 1), min(len(lines), index + 2))],
                    "source_digest": entry.sha256, "manifest_sha256": digest, "version": manifest.version}
         snippet = redact(snippet, store.secret_values)

@@ -17,6 +17,10 @@ def model_server(choose=None):
                     "expected": "Community Library", "actions": ["check"]}]}
             elif choose is not None:
                 arguments = choose(json.loads(request["messages"][-1]["content"]))
+            if tool == "ModelBrowserAction":
+                bases = {"check": "compare_observed_result", "navigate": "fresh_observation", "reload": "fresh_observation",
+                         "fill": "reviewed_input", "select": "reviewed_input", "wait": "wait_for_condition"}
+                arguments.setdefault("selection_basis", bases.get(arguments["action"], "observed_control"))
             response = {"id": "fixture-result", "object": "chat.completion", "created": 1, "model": "fixture",
                         "choices": [{"index": 0, "finish_reason": "tool_calls",
                                      "message": {"role": "assistant", "content": None, "tool_calls": [

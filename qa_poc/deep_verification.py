@@ -578,7 +578,11 @@ class Support:
             diagnosis = self.board.diagnoses.setdefault(rule, {})
             diagnosis.update(source=source, root_cause_status="LIKELY",
                              explanation="This reviewed source hint matches the deployed version.",
-                             uncertainty="Replay has not confirmed this mismatch. The source cause remains unconfirmed.")
+                             uncertainty="Replay has not confirmed this mismatch. The source cause remains unconfirmed.",
+                             alternative_explanations=[
+                                 "Runtime data or configuration could produce the same observation.",
+                                 "Another code path could produce the same observation.",
+                             ])
             diagnosis.setdefault("evidence_refs", []).append(ref)
 
     def prioritize_diagnosis(self, candidates, select_replay):
