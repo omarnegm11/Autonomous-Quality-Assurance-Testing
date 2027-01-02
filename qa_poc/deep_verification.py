@@ -13,7 +13,8 @@ from playwright.sync_api import Error as BrowserError
 
 from .api_contract import (ApiEvidenceUnavailable, HttpObservation, documented_response, project_shape,
                            response_violation)
-from .contracts import AssertionSpec, Capability, Contract, IssueCategory, RunIssue, SpecialistDecisionTrace, TestPlan
+from .contracts import (AssertionSpec, Capability, Contract, FollowupSelectionBasis, IssueCategory, RunIssue,
+                        SpecialistDecisionTrace, TestPlan)
 from .deep_contracts import ApiCheck, CheckId, DatabaseCheck
 from .evaluators import EvidenceUnavailable, matches, save_evidence, value_at
 from .runner import BudgetExpired
@@ -29,10 +30,12 @@ def action_budget_used(board):
 
 class ApiEvidenceChoice(Contract):
     read_id: CheckId
+    selection_basis: FollowupSelectionBasis
 
 
 class DiagnosisChoice(Contract):
     check_id: CheckId
+    selection_basis: FollowupSelectionBasis
 
 
 def authentication_prerequisites(workflow, plan, profile):
@@ -452,7 +455,7 @@ class Support:
         context = [{"check_id": option.id, "path": option.path, "field": option.field,
                     "expected_status": option.status} for option in options]
         try:
-            selected, call_id = select(self.browser, rule, context)
+            selected, call_id, rationale = select(self.browser, rule, context)
         except BudgetExpired as exc:
             if exc.code != "model_budget_exhausted":
                 raise
@@ -461,7 +464,7 @@ class Support:
         self.store.record_decision(SpecialistDecisionTrace(
             role=role, check_id=rule, action_id="prioritize_checkpoint", source="model",
             allowed_operations=ids, requested_operation=selected, selected_operation=selected_id,
-            provider_call_id=call_id, evidence_refs=trigger.evidence_refs if trigger else []))
+            provider_call_id=call_id, model_rationale=rationale, evidence_refs=trigger.evidence_refs if trigger else []))
         return selected_id
 
     def correlate_failures(self):
@@ -478,18 +481,19 @@ class Support:
                 selected = None
                 if len(related) > 1 and self.select_correlation is not None:
                     try:
-                        selected, call_id = self.select_correlation(self.browser, check.rule_id, [
+                        selected, call_id, rationale = self.select_correlation(self.browser, check.rule_id, [
                             {"check_id": item.rule_id, "layer": item.workflow_id, "outcome": item.outcome.value}
                             for item in related])
                     except BudgetExpired as exc:
                         if exc.code != "model_budget_exhausted":
                             raise
                     else:
+                        selected_refs = next((item.evidence_refs for item in related if item.rule_id == selected), [])
                         self.store.record_decision(SpecialistDecisionTrace(
                             role="diagnosis", check_id=check.rule_id, action_id="prioritize_correlation", source="model",
                             allowed_operations=ids, requested_operation=selected,
                             selected_operation=selected if selected in ids else None, provider_call_id=call_id,
-                            evidence_refs=check.evidence_refs))
+                            model_rationale=rationale, evidence_refs=list(dict.fromkeys(check.evidence_refs + selected_refs))))
                 related.sort(key=lambda item: item.rule_id != selected)
                 refs = list(dict.fromkeys([*check.evidence_refs, *(ref for item in related for ref in item.evidence_refs)]))
                 cross_layer = {"requirement": mapping.id, "check": check.rule_id, "outcome": check.outcome.value,
@@ -580,7 +584,7 @@ class Support:
     def prioritize_diagnosis(self, candidates, select_replay):
         if not candidates:
             return candidates
-        requested = call_id = None
+        requested = call_id = rationale = None
         selected = candidates[0]
         if len(candidates) > 1 and select_replay is not None:
             self.browser.check_stop()
@@ -588,7 +592,7 @@ class Support:
                         "reviewed_source_hint": bool(self.profile.source and rule in self.profile.source.hints)}
                        for rule in candidates]
             try:
-                requested, call_id = select_replay(self.browser, options)
+                requested, call_id, rationale = select_replay(self.browser, options)
             except BudgetExpired as exc:
                 if exc.code != "model_budget_exhausted":
                     raise
@@ -598,7 +602,8 @@ class Support:
                 role="diagnosis", check_id=selected, action_id="prioritize_replay", source="model",
                 allowed_operations=candidates, requested_operation=requested,
                 selected_operation=requested if requested in candidates else None,
-                provider_call_id=call_id, evidence_refs=self.board.assertions[selected].evidence_refs))
+                provider_call_id=call_id, model_rationale=rationale,
+                evidence_refs=self.board.assertions[requested].evidence_refs if requested in candidates else []))
         if requested not in candidates:
             self.store.record_decision(SpecialistDecisionTrace(
                 role="diagnosis", check_id=selected, action_id="order_replay", source="deterministic",
@@ -687,7 +692,7 @@ class Support:
             candidates = [read for read in self.profile.optional_api_reads if read.after_check == trigger]
             ids = [read.id for read in candidates]
             action_id = f"optional_{trigger}"
-            selected = requested = call_id = None
+            selected = requested = call_id = rationale = None
             source = "deterministic"
             details = {}
             refs = list(check.evidence_refs)
@@ -701,7 +706,7 @@ class Support:
                     code = actual.get("code") or actual.get("violation", {}).get("code")
                     if code is None:
                         code = "unexpected_status" if actual.get("status") != config.status else "value_mismatch"
-                    requested, call_id = self.select_evidence(self.browser, trigger, code, candidates)
+                    requested, call_id, rationale = self.select_evidence(self.browser, trigger, code, candidates)
                     if requested in ids:
                         selected = requested
                 if selected is not None:
@@ -722,7 +727,7 @@ class Support:
                 self.store.record_decision(SpecialistDecisionTrace(
                     role="api_explorer", check_id=trigger, action_id=action_id, source=source,
                     allowed_operations=ids, requested_operation=requested, selected_operation=selected,
-                    provider_call_id=call_id, evidence_refs=refs))
+                    provider_call_id=call_id, model_rationale=rationale, evidence_refs=refs))
 
     def repeat_block(self, check):
         if isinstance(check, DatabaseCheck) and check.session_audit:

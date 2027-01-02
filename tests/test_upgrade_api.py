@@ -276,7 +276,7 @@ def test_optional_selection_is_bounded_and_traced(tmp_path, monkeypatch, option_
         def invoke(messages, **_):
             if schema is ApiEvidenceChoice:
                 selections.append(messages[-1].content)
-                parsed = ApiEvidenceChoice(read_id=requested)
+                parsed = ApiEvidenceChoice(read_id=requested, selection_basis="reviewed_read_purpose")
             else:
                 parsed = BrowserAction(action="check", ref="")
             return {"parsed": parsed, "raw": SimpleNamespace(tool_calls=[{"id": "fixture-call"}], usage_metadata={})}
@@ -296,3 +296,13 @@ def test_optional_selection_is_bounded_and_traced(tmp_path, monkeypatch, option_
         trace = next(record for record in records if record["action_id"] == "optional_mismatch")
         assert trace["selected_operation"] == expected
         assert trace["provider_call_id"] == ("fixture-call" if option_count == 2 else None)
+        if option_count == 2:
+            rationale = trace["model_rationale"]
+            assert rationale["basis"] == "reviewed_read_purpose"
+            assert rationale["status"] == ("supported" if expected else "unsupported")
+            if expected:
+                assert rationale["option"]["purpose"] == expected
+            else:
+                assert "option" not in rationale
+        else:
+            assert "model_rationale" not in trace

@@ -34,14 +34,9 @@ def trial(row, cfg, mode, controls, seed, sources, history):
             return {"status": "SETUP_BLOCKED", "setup": f"Target HTTP {exc.response.status_code}"}
     except httpx.RequestError as exc:
         return {"status": "SETUP_BLOCKED", "setup": type(exc).__name__}
-    if not plan.get("requirements"):
-        plan["requirements"] = [{"id": step["id"], "outcome_index": i, "check_ids": [step["id"]]}
-                                for i, step in enumerate(plan["steps"])]
     profile = load(BASE / row["verification_json"]) if row["verification_json"] else None
     if case in sources:
         profile = {**(profile or {}), "source": sources[case]}
-    if profile:
-        plan["requirements"][-1]["check_ids"].extend(check["id"] for check in profile.get("checks", []))
     refs = load(BASE / row["credentials_json"]) if row["credentials_json"] else {}
     # The fixture catalog uses QA_BENCH names. Respect the dashboard's separate namespaces.
     for mappings in refs.values():

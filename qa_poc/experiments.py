@@ -16,6 +16,7 @@ from pydantic import Field, JsonValue, model_validator
 
 from .browser_workflow import retry_settings, run_reviewed_workflow
 from .config import ModelBrowserSettings
+from .contracts import RankedAction
 from .dashboard_workflows import BrowserLaunch
 from .evaluators import browser_value, matches, observation_ready
 from .readiness import required_actions_completed, session_proof
@@ -152,36 +153,51 @@ class SeededChooser:
 
 class AdaptiveChooser(SeededChooser):
     """Rank only currently permitted operations, using fresh controls after each action."""
+    TRACE_LIMIT = 20
+
     def __init__(self):
         self.used = set()
 
     def choose(self, browser, role, payload):
-        options = self.candidates(payload)
+        action, _, _ = self.choose_ranked(payload)
+        return action, None
+
+    def choose_ranked(self, payload):
         controls = {c["ref"]: c for c in payload["observation"]["controls"]}
         goal = set(re.findall(r"\w+", str(payload["step"]).lower()))
+
         def signature(a):
             control = controls.get(a.ref, {})
             return (payload["step_id"], a.action, control.get("label"), a.data_key)
 
         def rank(a):
             if a.action == "check":
-                return 0
+                return 0, ["Verification fallback"]
             if signature(a) in self.used:
-                return -1
+                return -1, ["Already proposed in this step"]
             label = str(controls.get(a.ref, {}).get("label", "")).lower()
             hits = len(goal.intersection(re.findall(r"\w+", label)))
+            base = {"fill": 100, "select": 100, "navigate": 90, "click": 60, "toggle": 55, "submit": 40,
+                    "reload": 20, "wait": 10}.get(a.action, 1)
+            score = base + hits
+            reasons = [f"{a.action} priority: {base}"]
+            if hits:
+                reasons.append(f"Goal words in control label: +{hits}")
             if a.action in {"fill", "select"}:
-                return 100 + 20 * int(a.data_key.lower() in label) + hits
-            return {"navigate": 90, "click": 60, "toggle": 55, "submit": 40,
-                    "reload": 20, "wait": 10}.get(a.action, 1) + hits
+                if a.data_key.lower() in label:
+                    score += 20
+                    reasons.append("Data alias matches control label: +20")
+            return score, reasons
 
-        if not options:
-            return None, None
-        choice = max(options, key=rank)
-        if rank(choice) < 0:
-            return None, None
-        self.used.add(signature(choice))
-        return choice, None
+        ranked = [(action, *rank(action)) for action in self.candidates(payload)]
+        ranked.sort(key=lambda row: row[1], reverse=True)
+        choice = ranked[0][0] if ranked and ranked[0][1] >= 0 else None
+        if choice is not None:
+            self.used.add(signature(choice))
+        trace = [RankedAction(operation=action.action, control_ref=action.ref, data_alias=action.data_key,
+                              score=score, reasons=reasons)
+                 for action, score, reasons in ranked[:self.TRACE_LIMIT]]
+        return choice, trace, len(ranked)
 
 
 def selection(plan, mode, fixed=(), seed=7):

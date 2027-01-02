@@ -1,5 +1,6 @@
 from .contracts import Capability, CoverageOutcome, IssueCategory, RequirementCoverage, RequirementResult, RunIssue
 from .schemas import Check, Outcome
+from .storage import SPECIALIST_DECISIONS_FILE
 
 
 def available_evidence(board, folder):
@@ -143,6 +144,8 @@ def report(board, store, cleanup):
         "agent_activity": {role: specialist_activity(board, store, role)
             for role in ("ui_explorer", "api_explorer", "auth_db_explorer", "diagnosis")},
         "limitations": ["This run did not use a live model"] if board.mode != "browser_llm" else ["Bounded exploration does not prove universal correctness"]}
+    if (store.folder / SPECIALIST_DECISIONS_FILE).is_file():
+        data["decision_trace"] = SPECIALIST_DECISIONS_FILE
     store.write("assertions.json", data["assertions"])
     store.write("report.json", data)
     return data

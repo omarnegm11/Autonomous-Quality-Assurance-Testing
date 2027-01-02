@@ -17,6 +17,15 @@
     "allow_submit": false,
     "retain_fixture_data": false
   },
+  "requirements": [
+    {
+      "id": "new_game_control",
+      "outcome_index": 0,
+      "check_ids": [
+        "game_heading"
+      ]
+    }
+  ],
   "steps": [
     {
       "session": "default",

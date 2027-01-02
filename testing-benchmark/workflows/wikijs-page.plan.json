@@ -56,6 +56,22 @@
       }
     ]
   },
+  "requirements": [
+    {
+      "id": "signed_in_home",
+      "outcome_index": 0,
+      "check_ids": [
+        "login"
+      ]
+    },
+    {
+      "id": "handbook_page_visible",
+      "outcome_index": 1,
+      "check_ids": [
+        "page"
+      ]
+    }
+  ],
   "steps": [
     {
       "session": "tester",

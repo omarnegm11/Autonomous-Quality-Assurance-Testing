@@ -21,7 +21,7 @@ from qa_poc.reporting import report as build_report
 from qa_poc.schemas import Blackboard
 from qa_poc.source_verification import SourceVerifier
 from qa_poc.storage import FileStore
-from qa_poc.workflow_contracts import BrowserAction
+from qa_poc.workflow_contracts import BrowserAction, ReviewedWorkflow
 from test_phase_c import config, plan, step
 from test_upgrade_api import api, site
 
@@ -85,21 +85,45 @@ def test_source_collection_covers_failures_beyond_replay_limit(tmp_path):
 
 
 @pytest.mark.skipif(os.getenv("QA_LIVE_DIAGNOSIS") != "1", reason="Explicit live provider smoke only")
-def test_hosted_diagnosis_prioritizes_a_real_replay(tmp_path):
-    cfg = ModelBrowserSettings(runs_dir=tmp_path, max_seconds=75, max_actions=12, max_model_tokens=5000,
+def test_hosted_followups_ground_api_and_diagnosis_choices(tmp_path):
+    cfg = ModelBrowserSettings(runs_dir=tmp_path, max_seconds=90, max_actions=24, max_model_tokens=15000,
                                llm_rate_limit_retries=0, llm_max_retry_wait_seconds=5)
     assert cfg.llm_provider == "groq" and model_api_key(cfg), "Configure the local Groq settings"
     assert not cfg.llm_base_url or urlsplit(cfg.llm_base_url).hostname == "api.groq.com"
     with site() as (url, counts, _):
-        workflow = plan(url, [step("ui", "Fixture", [], field="title", readiness={
-            "timeout_ms": 1500, "conditions": [{"kind": "loading_complete"}]})])
-        profile = VerificationProfile(checks=[api("public_status", "/public", status=201),
-                                             api("catalog_status", "/catalog", status=202)],
-                                      replay_failures=True, prioritize_replay=True)
+        readiness = {"timeout_ms": 1500, "conditions": [{"kind": "loading_complete"}]}
+        workflow = plan(url, [step("ui", "Fixture", [], field="title", readiness=readiness),
+                              step("ui_controls", "Sign in", [], readiness=readiness)])
+        reviewed = workflow.model_dump(mode="json")
+        reviewed["requirements"] = [
+            {"id": "fixture_available", "outcome_index": 0,
+             "check_ids": ["ui", "ui_controls", "public_status", "catalog_status"]},
+            {"id": "fixture_controls", "outcome_index": 1, "check_ids": ["ui_controls"]},
+        ]
+        workflow = ReviewedWorkflow.model_validate(reviewed)
+        profile = VerificationProfile(checks=[
+            api("public_status", "/public", status=201, depends_on=["ui"], after_browser_step="ui"),
+            api("catalog_status", "/catalog", status=202, depends_on=["ui"], after_browser_step="ui"),
+        ], replay_failures=True, prioritize_replay=True, prioritize_checkpoint_api=True, optional_api_reads=[
+            {"id": "left", "after_check": "public_status", "path": "/left", "purpose": "Check related service metadata"},
+            {"id": "right", "after_check": "public_status", "path": "/right", "purpose": "Check catalog metadata"},
+        ])
         report, folder = browser_workflow.run_reviewed_workflow(cfg, workflow, verification=profile)
     trace = [json.loads(line) for line in (folder / "specialist_decisions.jsonl").read_text().splitlines()]
-    decision = next(row for row in trace if row["action_id"] == "prioritize_replay")
-    assert decision["source"] == "model" and decision["provider_call_id"]
+    followups = [row for row in trace if row["action_id"] in {
+        "prioritize_checkpoint", "optional_public_status", "prioritize_correlation", "prioritize_replay"}]
+    assert {row["action_id"] for row in followups} == {
+        "prioritize_checkpoint", "optional_public_status", "prioritize_correlation", "prioritize_replay"}
+    for row in followups:
+        assert row["source"] == "model" and row["provider_call_id"]
+        assert row["selected_operation"] in row["allowed_operations"]
+        rationale = row["model_rationale"]
+        assert rationale["status"] == "supported"
+        assert rationale["basis"] in rationale["option"]["selection_bases"]
+        assert all((folder / ref).is_file() for ref in row["evidence_refs"])
+        if row["action_id"] == "prioritize_correlation":
+            assert len(row["evidence_refs"]) == 2
+    decision = next(row for row in followups if row["action_id"] == "prioritize_replay")
     assert decision["selected_operation"] in {"public_status", "catalog_status"}
     replayed = [row for row in trace if row["action_id"].startswith("replay_")]
     assert replayed[0]["check_id"] == decision["selected_operation"]
@@ -120,7 +144,7 @@ def test_prioritize_only_eligible_replays(tmp_path, monkeypatch, requested, expe
         def invoke(messages, **_):
             if schema is DiagnosisChoice:
                 requests.append(json.loads(messages[-1].content))
-                parsed = DiagnosisChoice(check_id=requested)
+                parsed = DiagnosisChoice(check_id=requested, selection_basis="reviewed_source_hint")
                 call = "diagnosis-fixture"
             else:
                 parsed = BrowserAction(action="check", ref="")
@@ -142,6 +166,9 @@ def test_prioritize_only_eligible_replays(tmp_path, monkeypatch, requested, expe
     if requests:
         assert {row["check_id"] for row in requests[0]["options"]} == {"ui", "api_second"}
         assert order[0]["provider_call_id"] == "diagnosis-fixture"
+        assert order[0]["model_rationale"]["status"] == "unsupported"
+        if requested == expected:
+            assert order[0]["model_rationale"]["option"]["reviewed_source_hint"] is False
         assert counts["/public"] == 2
     assert {finding["evidence_level"] for finding in report["bug_candidates"]} == {"REPRODUCED_BEHAVIOR"}
     assert {finding["independent_cause"] for finding in report["bug_candidates"]} == {"NOT_ESTABLISHED"}

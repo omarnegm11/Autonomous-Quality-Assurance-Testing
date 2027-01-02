@@ -18,6 +18,22 @@
     "allow_submit": true,
     "retain_fixture_data": false
   },
+  "requirements": [
+    {
+      "id": "signed_in_book_visible",
+      "outcome_index": 0,
+      "check_ids": [
+        "login"
+      ]
+    },
+    {
+      "id": "book_page_visible",
+      "outcome_index": 1,
+      "check_ids": [
+        "book_page"
+      ]
+    }
+  ],
   "steps": [
     {
       "session": "tester",

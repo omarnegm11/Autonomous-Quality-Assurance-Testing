@@ -1,3 +1,4 @@
+import json
 import os
 from pathlib import Path
 
@@ -70,7 +71,8 @@ def test_native_form_success_failure_dependency_and_stale_recovery(tmp_path):
             step("blocked", "Future step", [], depends_on=["missing"]),
         ], data={"reader": "Demo Reader", "branch": "North"}, retain_fixture_data=True)
         actions = launch_reservation()[:-1]
-        chooser = Script([action("stale", "Reserve a book"), *actions, action("reload"), action("check")])
+        chooser = Script([action("stale", "Reserve a book"), *actions[:-1],
+                          action("click", "Confirm reservation"), actions[-1], action("reload"), action("check")])
         report, folder = run_reviewed_workflow(config(tmp_path), workflow, chooser=chooser)
         assert [x["outcome"] for x in report["assertions"]] == ["PASS", "FAIL", "BLOCKED"]
         assert report["execution_status"] == "FINISHED"
@@ -86,6 +88,16 @@ def test_native_form_success_failure_dependency_and_stale_recovery(tmp_path):
         assert "Control was replaced" in trace
         assert "Choose one action from the reviewed list" in trace
         assert "verify_observation" in trace
+        decisions = [json.loads(line) for line in (folder / "specialist_decisions.jsonl").read_text(
+            encoding="utf-8").splitlines()]
+        rejected_click, = [decision for decision in decisions if decision.get("rejection_reason", "").startswith(
+            "Use action=submit")]
+        assert "click" in rejected_click["allowed_operations"]
+        assert rejected_click["requested_operation"] == "click"
+        assert rejected_click["selected_operation"] is None
+        assert any(decision["selected_operation"] == "submit" for decision in decisions)
+        assert any(decision.get("blocked_operations", {}).get("submit") ==
+                   "Submission was already attempted in this step" for decision in decisions)
         assert report["llm_execution"] == "NOT_REQUESTED"
         assert all((folder/ref).is_file() for x in report["assertions"] for ref in x["evidence_refs"])
 

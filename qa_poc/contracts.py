@@ -119,6 +119,37 @@ class RunIssue(Contract):
     unmet_conditions: list[str] = Field(default_factory=list, exclude_if=lambda value: not value)
 
 
+class RankedAction(Contract):
+    operation: RuleId
+    control_ref: str = Field(default="", exclude_if=lambda value: not value)
+    data_alias: str = Field(default="", exclude_if=lambda value: not value)
+    score: int
+    reasons: list[str]
+
+
+BrowserSelectionBasis = Literal["observed_control", "required_action", "reviewed_input", "fresh_observation",
+                                "wait_for_condition", "compare_observed_result", "expected_result", "observed_mismatch"]
+
+
+class BrowserSelectionRationale(Contract):
+    basis: BrowserSelectionBasis | None = None
+    status: Literal["supported", "unsupported", "missing"]
+    control_ref: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    observation_field: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    observed_comparison: Literal["match", "mismatch", "unavailable"] | None = Field(
+        default=None, exclude_if=lambda value: value is None)
+
+
+FollowupSelectionBasis = Literal["reviewed_read_purpose", "reviewed_checkpoint", "reproduce_mismatch",
+                                 "reviewed_source_hint", "contrast_layer_outcome", "corroborate_layer_mismatch"]
+
+
+class FollowupSelectionRationale(Contract):
+    basis: FollowupSelectionBasis | None = None
+    status: Literal["supported", "unsupported", "missing"]
+    option: dict[str, JsonValue] | None = Field(default=None, exclude_if=lambda value: value is None)
+
+
 class SpecialistDecisionTrace(Contract):
     role: Role
     check_id: RuleId
@@ -127,6 +158,13 @@ class SpecialistDecisionTrace(Contract):
     allowed_operations: list[RuleId] = Field(max_length=32)
     requested_operation: RuleId | None = None
     selected_operation: RuleId | None = None
+    rejection_reason: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    blocked_operations: dict[RuleId, str] = Field(default_factory=dict, exclude_if=lambda value: not value)
+    prerequisite_action_ids: list[str] = Field(default_factory=list, exclude_if=lambda value: not value)
+    ranked_actions: list[RankedAction] = Field(default_factory=list, exclude_if=lambda value: not value)
+    ranked_action_count: int | None = Field(default=None, ge=0, exclude_if=lambda value: value is None)
+    model_rationale: BrowserSelectionRationale | FollowupSelectionRationale | None = Field(
+        default=None, exclude_if=lambda value: value is None)
     provider_call_id: str | None = Field(default=None, max_length=160)
     evidence_refs: list[str] = Field(default_factory=list)
 
@@ -136,6 +174,8 @@ class SpecialistDecisionTrace(Contract):
             raise ValueError("Only a model decision can carry a provider call ID")
         if self.selected_operation is not None and self.selected_operation not in self.allowed_operations:
             raise ValueError("A selected operation must be in the reviewed options")
+        if self.rejection_reason is not None and self.selected_operation is not None:
+            raise ValueError("A rejected decision cannot select an operation")
         return self
 
 

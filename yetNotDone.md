@@ -1,5 +1,19 @@
 # Outstanding problems and university requirements
 
+## 2 January 2027 native matched benchmark
+
+The 66-slot matrix covered ten pinned applications and the changed 2048 build with two repetitions each for fixed, seeded random and Groq `openai/gpt-oss-120b`. The applications ran on loopback. Each trial used a fresh Chromium context and the same action, time and token limits. Native services shared their seeded databases between trials.
+
+| Strategy | Verified clean workflows | Conclusive assertions | 2048 replays confirmed | Provider stops |
+|---|---:|---:|---:|---:|
+| Fixed | 20/20 | 44/44 | 2/2 | 0 |
+| Random | 12/20 | 28/44 | 2/2 | 0 |
+| Groq | 15/20 | 36/44 | 2/2 | 4 |
+
+- The rollup uses all 18 rerun slots for Gogs, Wiki.js and reveal.js. The rerun corrected Gogs repository initialization metadata, matched Wiki.js controls to the deployed English labels, and increased the reveal.js static server connection queue. Original trial records are retained. `provenance.csv` identifies the source of every row in the final `trials.csv`.
+- Groq stopped on three tool-generation errors and one rate limit. The decision trace recorded 43 supported and six unsupported model rationales across 49 browser proposals with provider call IDs. The separate live follow-up fixture verified supported rationales for API checkpoints, optional reads, cross-layer comparisons and replay ordering.
+- Every strategy reproduced the changed 2048 label in both repetitions. Verified source localization, full deployment resets and matched learning comparisons remain open.
+
 ## Authorization and expired-session follow-up
 
 The next core-accuracy and robustness checks now have executable evidence in `scripts/linkding_authorization.py`. Two repetitions each of clean, injected ownership failure, and restored behavior passed all six evaluator trials on the pinned Linkding application.
@@ -71,8 +85,14 @@ A state is a distinct combination of URL path, title and visible text within a r
 
 Partial means some evidence exists, but the full requirement has not been demonstrated. Items below describe the remaining evidence or implementation work.
 
+- Browser decision traces now record the reason when the runner rejects a proposal during reviewed-action validation. The accepted model-decision count excludes those proposals.
+- All eleven catalog plans now map their expected outcomes to reviewed checks. The Gitea and Gogs repository description requirements use browser, API and database evidence. Offline benchmark validation checks that every outcome and assertion is covered.
+- Run reports link to `specialist_decisions.jsonl`. Browser decisions record why an observation gate or submission precondition withheld an operation, and link satisfied ordered prerequisites to their successful action IDs. The adaptive chooser records the total number of candidates and the top 20 scores with their reasons and observation control references. Local Chromium fixtures cover ranking, unmet gates, ordered login inputs and repeat-submission blocking.
+- Live browser decisions record the model's structured reason, whether the current evidence supports it, and the observed comparison for checks. Groq trials with `qwen/qwen3.8-27b` passed the gated reload and synthetic login workflows. The clean and changed 2048 fixtures reported the expected pass and mismatch, with supported reasons in the final paired run. An earlier changed-fixture run flagged an incorrect model reason as unsupported and still reported the mismatch.
+- API and diagnosis follow-ups now record the model's reason alongside the reviewed option and evidence references. The runner checks whether the selected option supports that reason. A live Groq fixture verified checkpoint ordering, a bounded optional API read, cross-layer comparison and replay ordering. The local regression suite also covers unsupported reasons and selections outside the approved options.
+
 - [ ] **Core accuracy — partial.** Add distinct labeled faults across applications and matching clean builds. Include UI, API, persistence and authorization faults. Report per-build recall, correct localization, replay confirmation, false reports, verified workflow coverage and uncertainty. One changed label cannot establish general accuracy.
-- [ ] **Decision strategy — partial.** Trace each expected result to a requirement, invariant or reference outcome. Record eligible actions, ranking reasons, preconditions and rejected alternatives. Demonstrate how the system distinguishes permitted behavior, incomplete execution and a defect. State when evidence is insufficient for a diagnosis.
+- [ ] **Decision strategy — partial.** Review the unsupported model rationales from the matched benchmark and expand coverage of incomplete execution and insufficient diagnostic evidence across labeled cases.
 - [ ] **Dynamic adjustments — partial.** The earlier dispatch fixture reproduced a successful-looking save followed by a missing record. Demonstrate the same behavior on an authorized generic application. Show which post-reload observation changes the next action, reconcile the same ID across UI, API and database, and count independent confirmations after a fresh reset.
 - [ ] **Continuous improvement — insufficient evidence.** Compare history enabled and disabled on identical builds with prompts and ranking held constant. Change prompts and ranking separately. Compare every metric to a dated matched prior result with units, sample size and change. The two repetitions did not isolate learning. Groq verified 6/11 then 4/11 expected outcomes including the seeded build.
 - [ ] **User interaction — partial.** Demonstrate build, rules and authorized account entry. Inspect a developer report containing reproducible steps, expected and observed results, evidence, revision, likely location, confidence and alternative explanations.

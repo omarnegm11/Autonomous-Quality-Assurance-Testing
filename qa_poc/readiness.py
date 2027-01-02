@@ -31,12 +31,25 @@ def valid_trigger(policy, trigger):
                 and matches_control(policy.after_control, trigger.get("control")))
 
 
-def required_actions_completed(policy, actions):
+def matches_required_action(item, event):
+    return (event.get("action") == item.action and matches_control(item.control, event.get("control"))
+            and (item.data_key is None or item.data_key == event.get("data_key")))
+
+
+def matched_required_actions(policy, actions):
+    """Return the successful events that match the ordered prerequisite prefix."""
     remaining = iter(actions)
-    return all(any(event.get("action") == item.action
-                   and matches_control(item.control, event.get("control"))
-                   and (item.data_key is None or item.data_key == event.get("data_key"))
-                   for event in remaining) for item in policy.prerequisites)
+    matched = []
+    for item in policy.prerequisites:
+        event = next((event for event in remaining if matches_required_action(item, event)), None)
+        if event is None:
+            break
+        matched.append(event)
+    return matched
+
+
+def required_actions_completed(policy, actions):
+    return len(matched_required_actions(policy, actions)) == len(policy.prerequisites)
 
 
 def readiness_signals(policy, data):

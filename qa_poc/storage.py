@@ -8,6 +8,7 @@ from .schemas import Blackboard, now
 
 
 EVIDENCE_DIRECTORIES = ("screenshots", "api_evidence", "db_evidence", "source_evidence", "browser_evidence")
+SPECIALIST_DECISIONS_FILE = "specialist_decisions.jsonl"
 
 def redact(value, secret_values=()):
     if isinstance(value, dict):
@@ -48,7 +49,7 @@ class FileStore:
             stream.write(json.dumps(redact({"timestamp": now(), **data}, self.secret_values), default=str) + "\n")
 
     def record_decision(self, decision: SpecialistDecisionTrace):
-        self.append("specialist_decisions.jsonl", decision.model_dump(mode="json"))
+        self.append(SPECIALIST_DECISIONS_FILE, decision.model_dump(mode="json"))
         self.specialist_decisions.append(decision)
 
     def save(self):

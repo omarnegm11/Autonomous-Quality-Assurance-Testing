@@ -6,8 +6,8 @@ import json
 import re
 from pathlib import Path
 
-from qa_poc.contracts import AssertionSpec, Capability, TestPlan
 from qa_poc.deep_contracts import VerificationProfile
+from qa_poc.deep_verification import compile_reviewed_plan
 from qa_poc.workflow_contracts import ReviewedWorkflow, WorkflowRequest
 
 ROOT = Path(__file__).resolve().parent
@@ -74,24 +74,18 @@ def main():
         for step in plan.steps:
             if step.needs_login:
                 require("submit" in step.actions, f"{case_id}: login is missing a submit action")
+        profile = None
         if row["verification_json"]:
             profile_count += 1
             profile = VerificationProfile.model_validate_json((ROOT / row["verification_json"]).read_bytes())
-            assertions = plan.assertion_plan().assertions
-            for check in profile.checks:
-                assertions.append(AssertionSpec(
-                    rule_id=check.id,
-                    workflow_id=check.layer,
-                    expected=check.status if getattr(check, "status_only", False) else check.expected,
-                    depends_on=check.depends_on,
-                    required_capabilities={Capability(check.layer)},
-                ))
-            TestPlan(objective=request.objective, assertions=assertions)
-            if profile.source:
-                require(profile.source.hints.keys() <= {item.rule_id for item in assertions},
-                        f"{case_id}: source hint has no matching assertion")
             require(profile.browser_sessions() <= refs.keys(), f"{case_id}: API session is missing credentials")
             expected_env.update(filter(None, [profile.api_token_env, profile.database_url_env]))
+        compiled = compile_reviewed_plan(plan, profile)
+        require(compiled.requirements and all(mapping.check_ids for mapping in compiled.requirements),
+                f"{case_id}: each benchmark outcome needs reviewed checks")
+        mapped = {check_id for mapping in compiled.requirements for check_id in mapping.check_ids}
+        require(mapped == {check.rule_id for check in compiled.assertions},
+                f"{case_id}: requirement mappings must cover every benchmark check")
     require(expected_env == declared, "Environment template and configuration references differ")
     print(f"Validated {len(sites)} sites, {len(cases)} requests and plans, "
           f"{profile_count} verification profiles, {credential_count} credential maps, "

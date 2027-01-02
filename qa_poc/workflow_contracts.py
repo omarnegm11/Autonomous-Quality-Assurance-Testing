@@ -5,7 +5,7 @@ from urllib.parse import urlsplit
 
 from pydantic import AnyHttpUrl, Field, model_validator
 
-from .contracts import (AssertionSpec, Capability, Contract, RequirementMapping, RuleId, TargetProfile,
+from .contracts import (AssertionSpec, BrowserSelectionBasis, Capability, Contract, RequirementMapping, RuleId, TargetProfile,
                         TestObjective, TestPlan, validate_coverage)
 
 ActionName = Literal["navigate", "click", "fill", "select", "toggle", "submit", "reload", "wait", "check"]
@@ -266,3 +266,7 @@ class BrowserAction(Contract):
     ref: str = Field(default="", description="Current control reference for an element action")
     data_key: str = Field(default="", description="Approved data key for fill or select")
     checked: bool = True
+
+
+class ModelBrowserAction(BrowserAction):
+    selection_basis: BrowserSelectionBasis = Field(description="Public reason for the action")

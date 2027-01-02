@@ -18,6 +18,22 @@
     "allow_submit": false,
     "retain_fixture_data": false
   },
+  "requirements": [
+    {
+      "id": "opening_slide",
+      "outcome_index": 0,
+      "check_ids": [
+        "intro"
+      ]
+    },
+    {
+      "id": "next_slide_location",
+      "outcome_index": 1,
+      "check_ids": [
+        "next_slide"
+      ]
+    }
+  ],
   "steps": [
     {
       "session": "default",

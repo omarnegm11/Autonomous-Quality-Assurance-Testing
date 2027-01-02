@@ -1,4 +1,5 @@
 """Generic website strategy and CLI regression checks."""
+import json
 import os
 
 import pytest
@@ -8,7 +9,8 @@ from qa_poc.cli import run_exit_code
 from qa_poc.config import ModelBrowserSettings, model_api_key
 from qa_poc.dashboard import Project
 from qa_poc.experiments import FixedAction, selection
-from qa_poc.browser_workflow import run_reviewed_workflow
+from qa_poc.browser_workflow import _model_rationale, run_reviewed_workflow
+from qa_poc.workflow_contracts import BrowserAction, ModelBrowserAction
 from phase_c_sites import functional_site
 from test_phase_c import Script, action, config, plan, step
 
@@ -44,6 +46,36 @@ def test_only_reviewed_website_strategies():
         Project(kind="unknown", **fields)
 
 
+@pytest.mark.parametrize("basis,visible,ready,status,comparison", [
+    ("compare_observed_result", "Results", True, "supported", "match"),
+    ("compare_observed_result", "Unavailable", True, "supported", "mismatch"),
+    ("expected_result", "Results", True, "supported", "match"),
+    ("expected_result", "Unavailable", True, "unsupported", "mismatch"),
+    ("observed_mismatch", "Unavailable", True, "supported", "mismatch"),
+    ("observed_mismatch", "Results", True, "unsupported", "match"),
+    ("expected_result", "Results", False, "unsupported", "unavailable"),
+])
+def test_model_verdict_rationale_is_checked_against_the_observation(basis, visible, ready, status, comparison):
+    reviewed_step, = plan("https://example.test", [step("search", "Results", [])]).steps
+    proposal = ModelBrowserAction(action="check", selection_basis=basis)
+    rationale = _model_rationale(proposal, None, reviewed_step, {
+        "ready_to_check": ready, "observation": {"visible_text": visible},
+    }, [])
+    assert rationale.basis == basis
+    assert rationale.status == status
+    assert rationale.observation_field == "visible_text"
+    assert rationale.observed_comparison == comparison
+
+
+def test_model_action_requires_a_public_basis_without_changing_scripted_actions():
+    with pytest.raises(ValidationError, match="selection_basis"):
+        ModelBrowserAction(action="check")
+    legacy_action = BrowserAction(action="check")
+    rationale = _model_rationale(legacy_action, None, None, {}, [])
+    assert rationale.status == "missing"
+    assert rationale.basis is None
+
+
 def test_adaptive_ignores_disabled_controls_and_uses_fresh_references():
     workflow = plan("https://example.test", [step("search", "Results", ["click"])])
     chooser = selection(workflow, "adaptive")["chooser"]
@@ -51,9 +83,70 @@ def test_adaptive_ignores_disabled_controls_and_uses_fresh_references():
                 for i, label in enumerate(["Search", "Help", "Search records"])]
     payload = dict(step_id="search", step="Search records", observation={"controls": controls},
                    actions=["click"], data_keys=[])
-    assert chooser.choose(None, "ui_explorer", payload)[0].ref == "2"
-    payload.update(actions=["check"], observation={"controls": []})
+    choice, ranked, count = chooser.choose_ranked(payload)
+    assert choice.ref == "2"
+    assert count == 2
+    assert [(row.control_ref, row.score) for row in ranked] == [("2", 62), ("1", 60)]
+    assert "Goal words in control label: +2" in ranked[0].reasons
+    controls[2]["ref"] = "new-2"
+    payload["actions"].append("check")
+    choice, ranked, _ = chooser.choose_ranked(payload)
+    assert choice.ref == "1"
+    assert ranked[-1].control_ref == "new-2"
+    assert ranked[-1].reasons == ["Already proposed in this step"]
     assert chooser.choose(None, "ui_explorer", payload)[0].action == "check"
+
+
+@pytest.mark.skipif(os.getenv("QA_INTEGRATION") != "1", reason="Requires Chromium")
+def test_adaptive_run_writes_ranked_actions_and_observation_gate(tmp_path):
+    with functional_site("library") as (url, _, _):
+        reviewed_step = step("reservation", "Book reservation", ["click"],
+                             gate={"field": "path", "match": "equals", "value": "/reservation"})
+        reviewed_step["goal"] = "Reserve a book"
+        workflow = plan(url, [reviewed_step])
+        report, folder = run_reviewed_workflow(config(tmp_path), workflow, **selection(workflow, "adaptive"))
+    assert report["assertions"][0]["outcome"] == "PASS"
+    assert report["llm_execution"] == "NOT_REQUESTED"
+    first, second, *_ = [json.loads(line) for line in (folder / report["decision_trace"]).read_text(
+        encoding="utf-8").splitlines()]
+    assert first["blocked_operations"] == {"check": "Reviewed observation gate has not been met"}
+    assert first["ranked_action_count"] == 3
+    assert first["ranked_actions"][0]["score"] == 63
+    assert first["ranked_actions"][0]["operation"] == first["selected_operation"] == "click"
+    observation, = first["evidence_refs"]
+    controls = json.loads((folder / observation).read_text(encoding="utf-8"))["controls"]
+    winner_ref = first["ranked_actions"][0]["control_ref"]
+    assert next(control["label"] for control in controls if control["ref"] == winner_ref) == "Reserve a book"
+    assert second["selected_operation"] == "check"
+    assert "blocked_operations" not in second
+
+
+@pytest.mark.skipif(os.getenv("QA_INTEGRATION") != "1", reason="Requires Chromium")
+def test_scripted_login_trace_links_ordered_preconditions_to_successful_actions(tmp_path):
+    with functional_site("library") as (url, counts, _):
+        workflow = plan(url + "/signin", [step("login", "Library member welcome", ["fill", "submit"],
+            needs_login=True, readiness={"after_action": "submit", "after_control": {"name": "Enter library"},
+                "prerequisites": [
+                    {"action": "fill", "control": {"name": "Member ID"}, "data_key": "username"},
+                    {"action": "fill", "control": {"name": "PIN"}, "data_key": "password"},
+                ], "conditions": [{"kind": "loading_complete"}, {"kind": "location", "path": "/login"}]})])
+        chooser = Script([action("submit", "Enter library"), action("fill", "Member ID", data_key="username"),
+                          action("fill", "PIN", data_key="password"), action("submit", "Enter library")])
+        report, folder = run_reviewed_workflow(config(tmp_path), workflow, chooser=chooser,
+            credentials={"default": {"username": "reader@example.test", "password": "demo-pass"}})
+    assert counts["/login"] == 1
+    assert report["assertions"][0]["outcome"] == "PASS"
+    assert report["llm_execution"] == "NOT_REQUESTED"
+    trace = (folder / report["decision_trace"]).read_text(encoding="utf-8")
+    assert "demo-pass" not in trace and "reader@example.test" not in trace
+    early, member, pin, submit, *_ = map(json.loads, trace.splitlines())
+    assert early["requested_operation"] == "submit"
+    assert early["selected_operation"] is None
+    assert early["rejection_reason"] == early["blocked_operations"]["submit"]
+    assert pin["prerequisite_action_ids"] == [member["action_id"]]
+    assert submit["prerequisite_action_ids"] == [member["action_id"], pin["action_id"]]
+    assert submit["selected_operation"] == "submit"
+    assert submit["blocked_operations"] == {"check": "Reviewed readiness must be established after the trigger"}
 
 
 @pytest.mark.skipif(os.getenv("QA_INTEGRATION") != "1", reason="Requires Chromium")
